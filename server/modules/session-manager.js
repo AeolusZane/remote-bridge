@@ -3,7 +3,7 @@
  * Manages persistent terminal sessions with reconnect capability
  */
 
-const { Logger } = require('../common/logger');
+const { Logger } = require('../../common/logger');
 const log = new Logger({ context: { module: 'session-manager' } });
 
 class SessionManager {

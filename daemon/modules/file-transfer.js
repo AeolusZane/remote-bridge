@@ -7,7 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { Logger } = require('../common/logger');
+const { Logger } = require('../../common/logger');
 
 const log = new Logger({ context: { module: 'file-transfer' } });
 

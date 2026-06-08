@@ -5,7 +5,7 @@
 
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
-const { Logger } = require('../common/logger');
+const { Logger } = require('../../common/logger');
 
 const log = new Logger({ context: { module: 'auth' } });
 

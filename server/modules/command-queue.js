@@ -4,7 +4,7 @@
  */
 
 const { v4: uuidv4 } = require('uuid');
-const { Logger } = require('../common/logger');
+const { Logger } = require('../../common/logger');
 const log = new Logger({ context: { module: 'command-queue' } });
 
 class CommandQueue {
@@ -85,7 +85,7 @@ class CommandQueue {
    */
   queueOffline(command) {
     if (this.offlineQueue.length >= this.maxQueueSize) {
-      log.warn(`Offline queue full (${this.maxlineQueue.length}), dropping oldest`);
+      log.warn(`Offline queue full (${this.offlineQueue.length}), dropping oldest`);
       this.offlineQueue.shift();
     }
 

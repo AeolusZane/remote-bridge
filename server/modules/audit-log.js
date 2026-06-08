@@ -6,7 +6,7 @@
 const Database = require('better-sqlite3');
 const path = require('path');
 const fs = require('fs');
-const { Logger } = require('../common/logger');
+const { Logger } = require('../../common/logger');
 
 const log = new Logger({ context: { module: 'audit' } });
 

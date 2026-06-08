@@ -3,7 +3,7 @@
  * Manages connected daemon instances, their metadata, health, and routing
  */
 
-const { Logger } = require('../common/logger');
+const { Logger } = require('../../common/logger');
 const log = new Logger({ context: { module: 'daemon-registry' } });
 
 class DaemonRegistry {

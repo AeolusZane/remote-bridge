@@ -7,7 +7,7 @@
 const { spawn, execFile } = require('child_process');
 const os = require('os');
 const path = require('path');
-const { Logger } = require('../common/logger');
+const { Logger } = require('../../common/logger');
 
 const log = new Logger({ context: { module: 'executor' } });
 

@@ -10,7 +10,8 @@
     "server": "node server/index.js",
     "daemon": "node daemon/index.js",
     "cli": "node bin/cli.js",
-    "test": "node test/test-all.js",
+    "test": "node test/run-all.js",
+    "test:integration": "node test/integration.js",
     "dev:server": "NODE_ENV=development node server/index.js",
     "dev:daemon": "NODE_ENV=development node daemon/index.js"
   },
