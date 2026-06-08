@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Remote Bridge Console</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'SF Mono','Fira Code','JetBrains Mono','Cascadia Code',monospace; background: #0a0e14; color: #b3b1ad; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+  /* Header */
+  .header { background: #0d1117; border-bottom: 1px solid #1b2028; padding: 8px 16px; display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
+  .header-left { display: flex; align-items: center; gap: 12px; }
+  .logo { font-size: 14px; font-weight: 700; color: #e6e1cf; letter-spacing: -0.3px; }
+  .logo span { color: #39ba6a; }
+  .badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 12px; font-size: 11px; font-weight: 500; }
+  .badge.online { background: #0d2818; color: #39ba6a; border: 1px solid #1a4a2e; }
+  .badge.offline { background: #2d1117; color: #f07178; border: 1px solid #5c1d24; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .badge.online .dot { animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  /* Tabs */
+  .tabs { display: flex; gap: 0; background: #0d1117; border-bottom: 1px solid #1b2028; padding: 0 16px; flex-shrink: 0; }
+  .tab { padding: 8px 16px; font-size: 12px; color: #474b52; cursor: pointer; border-bottom: 2px solid transparent; transition: all 0.15s; }
+  .tab:hover { color: #b3b1ad; }
+  .tab.active { color: #e6e1cf; border-bottom-color: #39ba6a; }
+
+  /* Main Layout */
+  .main { flex: 1; display: flex; overflow: hidden; }
+  .panel { display: none; flex-direction: column; flex: 1; overflow: hidden; }
+  .panel.active { display: flex; }
+
+  /* Command Panel */
+  .cmd-input-area { padding: 12px 16px; background: #0d1117; border-bottom: 1px solid #1b2028; flex-shrink: 0; }
+  .cmd-row { display: flex; gap: 8px; align-items: center; }
+  .daemon-select { background: #1a1e24; border: 1px solid #1b2028; border-radius: 4px; padding: 7px 10px; color: #b3b1ad; font-family: inherit; font-size: 12px; outline: none; min-width: 160px; }
+  .cmd-input { flex: 1; background: #1a1e24; border: 1px solid #1b2028; border-radius: 4px; padding: 7px 12px; color: #e6e1cf; font-family: inherit; font-size: 13px; outline: none; transition: border-color 0.2s; }
+  .cmd-input:focus { border-color: #39ba6a; }
+  .cmd-input::placeholder { color: #3d4148; }
+  .btn { padding: 7px 16px; border-radius: 4px; font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; border: none; transition: all 0.15s; }
+  .btn-exec { background: #39ba6a; color: #0a0e14; }
+  .btn-exec:hover { background: #4ac97b; }
+  .btn-exec:disabled { background: #1b2028; color: #3d4148; cursor: not-allowed; }
+  .btn-sm { padding: 4px 10px; font-size: 11px; }
+  .btn-danger { background: #f07178; color: #0a0e14; }
+  .btn-ghost { background: transparent; border: 1px solid #1b2028; color: #b3b1ad; }
+  .btn-ghost:hover { border-color: #3d4148; }
+
+  /* Options Row */
+  .opts-row { display: flex; gap: 12px; margin-top: 8px; align-items: center; }
+  .opt-group { display: flex; align-items: center; gap: 4px; font-size: 11px; color: #474b52; }
+  .opt-group input[type=text] { background: #1a1e24; border: 1px solid #1b2028; border-radius: 3px; padding: 3px 8px; color: #b3b1ad; font-family: inherit; font-size: 11px; width: 120px; outline: none; }
+  .opt-group input[type=checkbox] { accent-color: #39ba6a; }
+
+  /* Output */
+  .output-area { flex: 1; overflow-y: auto; padding: 12px 16px; }
+  .output-entry { margin-bottom: 12px; border: 1px solid #1b2028; border-radius: 6px; overflow: hidden; }
+  .output-hdr { background: #0d1117; padding: 6px 12px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #1b2028; }
+  .output-cmd { font-size: 12px; color: #73d0ff; }
+  .output-cmd::before { content: '$ '; color: #39ba6a; }
+  .output-meta { font-size: 10px; color: #3d4148; display: flex; gap: 10px; align-items: center; }
+  .exit-badge { padding: 1px 6px; border-radius: 3px; font-size: 10px; font-weight: 600; }
+  .exit-badge.ok { background: #0d2818; color: #39ba6a; }
+  .exit-badge.fail { background: #2d1117; color: #f07178; }
+  .exit-badge.pending { background: #1a1e24; color: #474b52; }
+  .output-body { padding: 10px 12px; font-size: 12px; line-height: 1.65; white-space: pre-wrap; word-break: break-all; max-height: 500px; overflow-y: auto; color: #b3b1ad; }
+  .output-body .stderr { color: #f07178; }
+  .output-body .empty { color: #3d4148; font-style: italic; }
+
+  /* Sidebar */
+  .sidebar { width: 260px; background: #0d1117; border-left: 1px solid #1b2028; display: flex; flex-direction: column; overflow: hidden; flex-shrink: 0; }
+  .sidebar-title { font-size: 10px; font-weight: 600; color: #474b52; text-transform: uppercase; letter-spacing: 0.8px; padding: 12px 14px 8px; }
+  .sidebar-list { flex: 1; overflow-y: auto; padding: 0 8px 8px; }
+  .sidebar-item { padding: 6px 10px; border-radius: 4px; margin-bottom: 2px; cursor: pointer; font-size: 11px; transition: background 0.1s; }
+  .sidebar-item:hover { background: #1a1e24; }
+  .sidebar-item .cmd { color: #b3b1ad; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sidebar-item .meta { color: #3d4148; font-size: 10px; margin-top: 2px; display: flex; justify-content: space-between; }
+
+  /* Daemons Panel */
+  .daemon-card { background: #1a1e24; border: 1px solid #1b2028; border-radius: 6px; padding: 14px; margin-bottom: 8px; }
+  .daemon-card-hdr { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .daemon-name { font-size: 13px; font-weight: 600; color: #e6e1cf; }
+  .daemon-detail { font-size: 11px; color: #474b52; line-height: 1.8; }
+  .daemon-detail span { color: #b3b1ad; }
+
+  /* Sessions Panel */
+  .session-card { background: #1a1e24; border: 1px solid #1b2028; border-radius: 6px; padding: 12px; margin-bottom: 6px; cursor: pointer; transition: border-color 0.15s; }
+  .session-card:hover { border-color: #39ba6a; }
+
+  /* Stats Panel */
+  .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; padding: 16px; }
+  .stat-card { background: #1a1e24; border: 1px solid #1b2028; border-radius: 6px; padding: 14px; }
+  .stat-label { font-size: 10px; font-weight: 500; color: #474b52; text-transform: uppercase; letter-spacing: 0.5px; }
+  .stat-val { font-size: 24px; font-weight: 700; color: #e6e1cf; margin-top: 4px; }
+  .stat-sub { font-size: 11px; color: #39ba6a; margin-top: 2px; }
+
+  /* Audit Panel */
+  .audit-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+  .audit-table th { background: #0d1117; color: #474b52; font-weight: 500; text-transform: uppercase; letter-spacing: 0.5px; padding: 8px 12px; text-align: left; position: sticky; top: 0; }
+  .audit-table td { padding: 6px 12px; border-bottom: 1px solid #1b2028; color: #b3b1ad; }
+  .audit-table tr:hover td { background: #1a1e24; }
+  .sev-badge { padding: 1px 6px; border-radius: 3px; font-size: 10px; font-weight: 600; }
+  .sev-info { background: #0d2818; color: #39ba6a; }
+  .sev-warning { background: #2d2200; color: #e6b450; }
+  .sev-error { background: #2d1117; color: #f07178; }
+
+  /* Auth Modal */
+  .auth-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.8); display: flex; align-items: center; justify-content: center; z-index: 100; }
+  .auth-modal { background: #0d1117; border: 1px solid #1b2028; border-radius: 8px; padding: 28px; width: 340px; }
+  .auth-modal h2 { font-size: 16px; color: #e6e1cf; margin-bottom: 4px; }
+  .auth-modal p { font-size: 12px; color: #474b52; margin-bottom: 16px; }
+  .auth-modal input { width: 100%; background: #1a1e24; border: 1px solid #1b2028; border-radius: 4px; padding: 8px 12px; color: #e6e1cf; font-family: inherit; font-size: 13px; outline: none; margin-bottom: 12px; }
+  .auth-modal input:focus { border-color: #39ba6a; }
+  .auth-modal .btn { width: 100%; padding: 9px; }
+  .auth-tabs { display: flex; gap: 0; margin-bottom: 16px; border: 1px solid #1b2028; border-radius: 4px; overflow: hidden; }
+  .auth-tab { flex: 1; padding: 6px; text-align: center; font-size: 12px; cursor: pointer; background: #1a1e24; color: #474b52; }
+  .auth-tab.active { background: #39ba6a; color: #0a0e14; font-weight: 600; }
+
+  /* File Upload */
+  .file-drop { border: 2px dashed #1b2028; border-radius: 8px; padding: 32px; text-align: center; color: #474b52; font-size: 12px; cursor: pointer; transition: border-color 0.2s; margin: 16px; }
+  .file-drop:hover, .file-drop.dragover { border-color: #39ba6a; color: #39ba6a; }
+
+  .hidden { display: none !important; }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #1b2028; border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: #3d4148; }
+</style>
+</head>
+<body>
+
+<!-- Auth Modal -->
+<div class="auth-overlay" id="authOverlay">
+  <div class="auth-modal">
+    <h2>Remote Bridge</h2>
+    <p>Connect to your bridge server</p>
+    <div class="auth-tabs">
+      <div class="auth-tab active" onclick="switchAuthTab('token')">Token</div>
+      <div class="auth-tab" onclick="switchAuthTab('login')">Login</div>
+    </div>
+    <div id="authTokenForm">
+      <input type="password" id="tokenInput" placeholder="Auth Token or JWT" autofocus>
+    </div>
+    <div id="authLoginForm" class="hidden">
+      <input type="text" id="usernameInput" placeholder="Username">
+      <input type="password" id="passwordInput" placeholder="Password">
+    </div>
+    <button class="btn btn-exec" onclick="authenticate()">Connect</button>
+  </div>
+</div>
+
+<!-- Header -->
+<div class="header">
+  <div class="header-left">
+    <div class="logo">Remote<span>Bridge</span></div>
+    <span class="badge offline" id="statusBadge"><span class="dot"></span><span id="statusText">Disconnected</span></span>
+  </div>
+  <div style="display:flex;gap:8px;align-items:center;">
+    <span style="font-size:11px;color:#3d4148;" id="serverInfo"></span>
+  </div>
+</div>
+
+<!-- Tabs -->
+<div class="tabs">
+  <div class="tab active" data-panel="commands" onclick="switchTab(this)">Commands</div>
+  <div class="tab" data-panel="daemons" onclick="switchTab(this)">Daemons</div>
+  <div class="tab" data-panel="sessions" onclick="switchTab(this)">Sessions</div>
+  <div class="tab" data-panel="files" onclick="switchTab(this)">Files</div>
+  <div class="tab" data-panel="audit" onclick="switchTab(this)">Audit Log</div>
+  <div class="tab" data-panel="stats" onclick="switchTab(this)">Stats</div>
+</div>
+
+<!-- Main -->
+<div class="main">
+  <!-- Commands Panel -->
+  <div class="panel active" id="panel-commands">
+    <div class="cmd-input-area">
+      <div class="cmd-row">
+        <select class="daemon-select" id="daemonSelect"><option value="">Auto select daemon</option></select>
+        <input class="cmd-input" id="cmdInput" placeholder="Enter command to execute..." disabled>
+        <button class="btn btn-exec" id="btnExec" onclick="sendCommand()" disabled>Run</button>
+      </div>
+      <div class="opts-row">
+        <div class="opt-group"><label>CWD:</label><input type="text" id="optCwd" placeholder="/path"></div>
+        <div class="opt-group"><label>Timeout:</label><input type="text" id="optTimeout" value="30000" style="width:60px"></div>
+        <div class="opt-group"><input type="checkbox" id="optPty"><label for="optPty">PTY</label></div>
+        <div class="opt-group"><input type="checkbox" id="optDocker"><label for="optDocker">Docker</label></div>
+        <div class="opt-group"><label>Session:</label><input type="text" id="optSession" placeholder="session-id"></div>
+      </div>
+    </div>
+    <div class="output-area" id="outputArea"></div>
+    <div class="sidebar">
+      <div class="sidebar-title">Command History</div>
+      <div class="sidebar-list" id="historyList"></div>
+    </div>
+  </div>
+
+  <!-- Daemons Panel -->
+  <div class="panel" id="panel-daemons">
+    <div style="padding:16px;overflow-y:auto;flex:1;" id="daemonsList"></div>
+  </div>
+
+  <!-- Sessions Panel -->
+  <div class="panel" id="panel-sessions">
+    <div style="padding:16px;overflow-y:auto;flex:1;" id="sessionsList"></div>
+  </div>
+
+  <!-- Files Panel -->
+  <div class="panel" id="panel-files">
+    <div class="file-drop" id="fileDrop" onclick="document.getElementById('fileInput').click()">
+      Drop files here or click to upload<br>
+      <span style="font-size:11px;color:#3d4148;">Files will be transferred to the selected daemon</span>
+    </div>
+    <input type="file" id="fileInput" class="hidden" multiple onchange="uploadFiles(this.files)">
+    <div style="padding:0 16px 16px;overflow-y:auto;flex:1;" id="filesList"></div>
+  </div>
+
+  <!-- Audit Panel -->
+  <div class="panel" id="panel-audit">
+    <div style="overflow-y:auto;flex:1;">
+      <table class="audit-table">
+        <thead><tr><th>Time</th><th>Event</th><th>User</th><th>Details</th><th>Severity</th></tr></thead>
+        <tbody id="auditBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Stats Panel -->
+  <div class="panel" id="panel-stats">
+    <div class="stats-grid" id="statsGrid"></div>
+  </div>
+</div>
+
+<script>
+let authToken = localStorage.getItem('bridge_token') || '';
+let ws = null;
+let daemons = [];
+
+// Auth
+if (authToken) {
+  document.getElementById('authOverlay').classList.add('hidden');
+  init();
+}
+
+function switchAuthTab(tab) {
+  document.querySelectorAll('.auth-tab').forEach((el, i) => {
+    el.classList.toggle('active', (tab === 'token' && i === 0) || (tab === 'login' && i === 1));
+  });
+  document.getElementById('authTokenForm').classList.toggle('hidden', tab !== 'token');
+  document.getElementById('authLoginForm').classList.toggle('hidden', tab !== 'login');
+}
+
+async function authenticate() {
+  const tokenForm = document.getElementById('authTokenForm');
+  if (!tokenForm.classList.contains('hidden')) {
+    authToken = document.getElementById('tokenInput').value.trim();
+  } else {
+    const u = document.getElementById('usernameInput').value.trim();
+    const p = document.getElementById('passwordInput').value.trim();
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: u, password: p }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      authToken = data.accessToken;
+      localStorage.setItem('bridge_refresh', data.refreshToken);
+    } catch (e) {
+      alert(e.message);
+      return;
+    }
+  }
+  if (!authToken) return;
+  localStorage.setItem('bridge_token', authToken);
+  document.getElementById('authOverlay').classList.add('hidden');
+  init();
+}
+
+document.getElementById('tokenInput').addEventListener('keydown', e => { if (e.key === 'Enter') authenticate(); });
+document.getElementById('passwordInput').addEventListener('keydown', e => { if (e.key === 'Enter') authenticate(); });
+
+// Tab switching
+function switchTab(el) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById('panel-' + el.dataset.panel).classList.add('active');
+
+  if (el.dataset.panel === 'audit') loadAudit();
+  if (el.dataset.panel === 'stats') loadStats();
+  if (el.dataset.panel === 'daemons') loadDaemons();
+  if (el.dataset.panel === 'sessions') loadSessions();
+}
+
+// Init
+function init() {
+  connectWS();
+  loadStatus();
+}
+
+// WebSocket
+function connectWS() {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(`${proto}//${location.host}/ws/web`);
+
+  ws.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    switch (msg.type) {
+      case 'init':
+        daemons = msg.daemons || [];
+        updateDaemonSelect();
+        updateDaemonStatus(daemons.length > 0);
+        (msg.recentHistory || []).forEach(h => addHistoryItem(h));
+        break;
+      case 'daemon_connected':
+        daemons.push(msg.daemon);
+        updateDaemonSelect();
+        updateDaemonStatus(true);
+        break;
+      case 'daemon_disconnected':
+        daemons = daemons.filter(d => d.id !== msg.daemonId);
+        updateDaemonSelect();
+        updateDaemonStatus(daemons.length > 0);
+        break;
+      case 'command_result':
+        updateOutputEntry(msg);
+        break;
+      case 'command_stream':
+        appendStream(msg);
+        break;
+    }
+  };
+
+  ws.onclose = () => setTimeout(connectWS, 3000);
+  ws.onerror = () => {};
+}
+
+function updateDaemonStatus(connected) {
+  const badge = document.getElementById('statusBadge');
+  const text = document.getElementById('statusText');
+  const input = document.getElementById('cmdInput');
+  const btn = document.getElementById('btnExec');
+  if (connected) {
+    badge.className = 'badge online';
+    text.textContent = daemons.length ? `${daemons.length} daemon${daemons.length > 1 ? 's' : ''}` : 'Connected';
+    input.disabled = false;
+    btn.disabled = false;
+  } else {
+    badge.className = 'badge offline';
+    text.textContent = 'No daemons';
+    input.disabled = true;
+    btn.disabled = true;
+  }
+}
+
+function updateDaemonSelect() {
+  const sel = document.getElementById('daemonSelect');
+  sel.innerHTML = '<option value="">Auto select daemon</option>';
+  daemons.forEach(d => {
+    const opt = document.createElement('option');
+    opt.value = d.id;
+    opt.textContent = `${d.info.hostname} (${d.info.platform})`;
+    sel.appendChild(opt);
+  });
+}
+
+// API helpers
+async function api(path, options = {}) {
+  const res = await fetch(path, {
+    ...options,
+    headers: { ...options.headers, 'Authorization': `Bearer ${authToken}`, 'Content-Type': 'application/json' },
+  });
+  if (res.status === 401) {
+    localStorage.removeItem('bridge_token');
+    document.getElementById('authOverlay').classList.remove('hidden');
+    throw new Error('Session expired');
+  }
+  return res;
+}
+
+async function loadStatus() {
+  try {
+    const res = await api('/api/status');
+    const data = await res.json();
+    document.getElementById('serverInfo').textContent = `v${data.server.version} | uptime ${Math.round(data.server.uptime)}s`;
+  } catch (e) {}
+}
+
+async function loadDaemons() {
+  try {
+    const res = await api('/api/daemons');
+    const list = await res.json();
+    const container = document.getElementById('daemonsList');
+    container.innerHTML = list.length ? '' : '<div style="color:#3d4148;font-size:12px;padding:20px;text-align:center;">No daemons connected</div>';
+    list.forEach(d => {
+      const card = document.createElement('div');
+      card.className = 'daemon-card';
+      card.innerHTML = `
+        <div class="daemon-card-hdr">
+          <span class="daemon-name">${esc(d.info.hostname)}</span>
+          <span class="badge ${d.status === 'online' ? 'online' : 'offline'}"><span class="dot"></span>${d.status}</span>
+        </div>
+        <div class="daemon-detail">
+          ID: <span>${d.id}</span><br>
+          Platform: <span>${esc(d.info.platform)} (${d.info.arch})</span><br>
+          User: <span>${esc(d.info.user)}</span><br>
+          Node: <span>${d.info.nodeVersion}</span><br>
+          Active cmds: <span>${d.activeCommands}</span> | Total: <span>${d.totalCommands}</span><br>
+          Uptime: <span>${formatDuration(d.uptime)}</span>
+        </div>`;
+      container.appendChild(card);
+    });
+  } catch (e) {}
+}
+
+async function loadSessions() {
+  try {
+    const res = await api('/api/sessions');
+    const list = await res.json();
+    const container = document.getElementById('sessionsList');
+    container.innerHTML = list.length ? '' : '<div style="color:#3d4148;font-size:12px;padding:20px;text-align:center;">No active sessions</div>';
+    list.forEach(s => {
+      const card = document.createElement('div');
+      card.className = 'session-card';
+      card.innerHTML = `<div style="font-size:12px;color:#e6e1cf;">${s.id}</div>
+        <div style="font-size:11px;color:#474b52;margin-top:4px;">Daemon: ${s.daemonId} | User: ${s.user} | Status: ${s.status}</div>`;
+      container.appendChild(card);
+    });
+  } catch (e) {}
+}
+
+async function loadAudit() {
+  try {
+    const res = await api('/api/audit?limit=100');
+    const list = await res.json();
+    const tbody = document.getElementById('auditBody');
+    tbody.innerHTML = '';
+    list.forEach(a => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${a.timestamp}</td><td>${a.event_type}</td><td>${a.user || '-'}</td>
+        <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${a.command || a.details || '-'}</td>
+        <td><span class="sev-badge sev-${a.severity}">${a.severity}</span></td>`;
+      tbody.appendChild(tr);
+    });
+  } catch (e) {}
+}
+
+async function loadStats() {
+  try {
+    const res = await api('/api/status');
+    const data = await res.json();
+    const grid = document.getElementById('statsGrid');
+    grid.innerHTML = '';
+    const stats = [
+      { label: 'Total Commands', val: data.stats.totalCommands, sub: `${data.stats.successCommands} success` },
+      { label: 'Failed', val: data.stats.failedCommands, sub: `${data.stats.pendingCommands} pending` },
+      { label: 'Daemons Online', val: data.daemons.online, sub: `${data.daemons.total} total` },
+      { label: 'Sessions', val: data.sessions.active, sub: `${data.sessions.total} total` },
+      { label: 'Server Uptime', val: formatDuration(data.server.uptime * 1000), sub: `v${data.server.version}` },
+      { label: 'Audit Events', val: data.stats.totalAuditEvents, sub: '' },
+    ];
+    stats.forEach(s => {
+      const card = document.createElement('div');
+      card.className = 'stat-card';
+      card.innerHTML = `<div class="stat-label">${s.label}</div><div class="stat-val">${s.val}</div>${s.sub ? `<div class="stat-sub">${s.sub}</div>` : ''}`;
+      grid.appendChild(card);
+    });
+  } catch (e) {}
+}
+
+// Send command
+async function sendCommand() {
+  const input = document.getElementById('cmdInput');
+  const command = input.value.trim();
+  if (!command) return;
+  input.value = '';
+
+  const daemonId = document.getElementById('daemonSelect').value || undefined;
+  const cwd = document.getElementById('optCwd').value || undefined;
+  const timeout = parseInt(document.getElementById('optTimeout').value) || 30000;
+  const pty = document.getElementById('optPty').checked;
+  const docker = document.getElementById('optDocker').checked;
+  const sessionId = document.getElementById('optSession').value || undefined;
+
+  const entryId = 'local-' + Date.now();
+  addOutputEntry({ id: entryId, command, status: 'pending' });
+
+  try {
+    const res = await api('/api/command', {
+      method: 'POST',
+      body: JSON.stringify({ command, daemonId, cwd, timeout, pty, docker, sessionId }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      addOutputEntry({ id: 'err-' + Date.now(), command, status: 'failed', stderr: data.error, exitCode: -1 });
+    }
+  } catch (e) {
+    addOutputEntry({ id: 'err-' + Date.now(), command, status: 'failed', stderr: e.message, exitCode: -1 });
+  }
+}
+
+document.getElementById('cmdInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendCommand(); });
+
+// Output rendering
+function addOutputEntry(record) {
+  const area = document.getElementById('outputArea');
+  const entry = document.createElement('div');
+  entry.className = 'output-entry';
+  entry.id = `output-${record.id}`;
+  entry.innerHTML = `
+    <div class="output-hdr">
+      <span class="output-cmd">${esc(record.command)}</span>
+      <div class="output-meta">
+        <span class="exit-badge ${record.status === 'success' ? 'ok' : record.status === 'failed' ? 'fail' : 'pending'}">${
+          record.status === 'pending' ? 'running...' : record.status === 'success' ? 'exit 0' : `exit ${record.exitCode ?? '?'}`
+        }</span>
+        ${record.duration ? `<span>${record.duration}ms</span>` : ''}
+      </div>
+    </div>
+    <div class="output-body" id="stdout-${record.id}">${
+      record.stderr ? `<span class="stderr">${esc(record.stderr)}</span>` : '<span class="empty">Waiting for output...</span>'
+    }</div>`;
+  area.insertBefore(entry, area.firstChild);
+}
+
+function updateOutputEntry(record) {
+  let entry = document.getElementById(`output-${record.id}`);
+  if (!entry) { addOutputEntry(record); addHistoryItem(record); return; }
+  const badge = entry.querySelector('.exit-badge');
+  badge.className = `exit-badge ${record.exitCode === 0 ? 'ok' : 'fail'}`;
+  badge.textContent = record.exitCode === 0 ? 'exit 0' : `exit ${record.exitCode}`;
+  const body = entry.querySelector('.output-body');
+  let content = '';
+  if (record.stdout) content += esc(record.stdout);
+  if (record.stderr) content += `\n<span class="stderr">${esc(record.stderr)}</span>`;
+  if (!content) content = '<span class="empty">(no output)</span>';
+  body.innerHTML = content;
+  if (record.duration) {
+    const meta = entry.querySelector('.output-meta');
+    const span = document.createElement('span');
+    span.textContent = `${record.duration}ms`;
+    meta.appendChild(span);
+  }
+  addHistoryItem(record);
+}
+
+function appendStream(msg) {
+  const body = document.getElementById(`stdout-${msg.id}`);
+  if (!body) return;
+  if (body.querySelector('.empty')) body.innerHTML = '';
+  const span = document.createElement('span');
+  span.className = msg.stream === 'stderr' ? 'stderr' : '';
+  span.textContent = msg.data;
+  body.appendChild(span);
+  body.scrollTop = body.scrollHeight;
+}
+
+function addHistoryItem(record) {
+  const list = document.getElementById('historyList');
+  const item = document.createElement('div');
+  item.className = 'sidebar-item';
+  item.innerHTML = `<div class="cmd">${esc(record.command)}</div>
+    <div class="meta"><span>${record.exitCode === 0 ? 'ok' : record.exitCode != null ? 'fail' : '...'}</span><span>${new Date(record.timestamp || record.createdAt || Date.now()).toLocaleTimeString()}</span></div>`;
+  item.onclick = () => { document.getElementById('cmdInput').value = record.command; document.getElementById('cmdInput').focus(); };
+  list.insertBefore(item, list.firstChild);
+  while (list.children.length > 100) list.removeChild(list.lastChild);
+}
+
+// File upload
+async function uploadFiles(files) {
+  for (const file of files) {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('daemonId', document.getElementById('daemonSelect').value || '');
+    fd.append('path', document.getElementById('optCwd').value || '.');
+    try {
+      const res = await fetch('/api/files/upload', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${authToken}` },
+        body: fd,
+      });
+      const data = await res.json();
+      addOutputEntry({ id: 'file-' + Date.now(), command: `upload ${file.name}`, status: res.ok ? 'success' : 'failed', stdout: res.ok ? `Uploaded: ${data.filename} (${data.size} bytes)` : data.error, exitCode: res.ok ? 0 : 1 });
+    } catch (e) {
+      addOutputEntry({ id: 'file-' + Date.now(), command: `upload ${file.name}`, status: 'failed', stderr: e.message, exitCode: -1 });
+    }
+  }
+}
+
+// Drag and drop
+const fileDrop = document.getElementById('fileDrop');
+fileDrop.addEventListener('dragover', e => { e.preventDefault(); fileDrop.classList.add('dragover'); });
+fileDrop.addEventListener('dragleave', () => fileDrop.classList.remove('dragover'));
+fileDrop.addEventListener('drop', e => { e.preventDefault(); fileDrop.classList.remove('dragover'); uploadFiles(e.dataTransfer.files); });
+
+// Helpers
+function esc(s) { const d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+function formatDuration(ms) {
+  const s = Math.floor(ms / 1000);
+  if (s < 60) return s + 's';
+  if (s < 3600) return Math.floor(s / 60) + 'm ' + (s % 60) + 's';
+  return Math.floor(s / 3600) + 'h ' + Math.floor((s % 3600) / 60) + 'm';
+}
+</script>
+</body>
+</html>
