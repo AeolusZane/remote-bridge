@@ -246,6 +246,7 @@
 let authToken = localStorage.getItem('bridge_token') || '';
 let ws = null;
 let daemons = [];
+let pendingCmds = new Map(); // cmdId → localEntryId mapping for locally-sent commands
 
 // Auth
 if (authToken) {
@@ -505,14 +506,15 @@ async function sendCommand() {
     });
     const data = await res.json();
     if (!res.ok) {
-      addOutputEntry({ id: 'err-' + Date.now(), command, status: 'failed', stderr: data.error, exitCode: -1 });
-    } else if (data.id) {
-      // Re-map local DOM element ID to server's cmdId so WebSocket command_result can find it
+      updateOutputEntry({ id: entryId, command, status: 'failed', stderr: data.error, exitCode: -1 });
+    } else {
+      // Remap local entry ID and update with HTTP response data
       const localEl = document.getElementById(`output-${entryId}`);
       if (localEl) localEl.id = `output-${data.id}`;
+      updateOutputEntry({ id: data.id || entryId, command, stdout: data.stdout, stderr: data.stderr, exitCode: data.exitCode, duration: data.duration, status: data.exitCode === 0 ? 'success' : 'failed' });
     }
   } catch (e) {
-    addOutputEntry({ id: 'err-' + Date.now(), command, status: 'failed', stderr: e.message, exitCode: -1 });
+    updateOutputEntry({ id: entryId, command, status: 'failed', stderr: e.message, exitCode: -1 });
   }
 }
 
@@ -535,6 +537,7 @@ function addOutputEntry(record) {
       </div>
     </div>
     <div class="output-body" id="stdout-${record.id}">${
+      record.stdout ? esc(record.stdout) + (record.stderr ? `\n<span class="stderr">${esc(record.stderr)}</span>` : '') :
       record.stderr ? `<span class="stderr">${esc(record.stderr)}</span>` : '<span class="empty">等待输出...</span>'
     }</div>`;
   area.insertBefore(entry, area.firstChild);
