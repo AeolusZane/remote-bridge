@@ -2,6 +2,24 @@
 
 轻量级远程命令执行网关，让 AI Agent 安全地在本地机器执行命令、传输文件。
 
+## 🚀 一句话告诉 Claude
+
+告诉 Claude 以下任一指令，它会自动操作：
+
+**当本机作为服务器：**
+
+> 作为 Remote Bridge 服务器启动，共享密钥是 **8888**
+
+Claude 会：启动本地 Server → 打开 `http://localhost:3000` → 等待客户端连接
+
+**当本机作为客户端（Daemon）：**
+
+> 作为 Remote Bridge 客户端启动，服务器地址是 **ws://你的IP:3000/ws**，共享密钥是 **8888**
+
+Claude 会：启动 Daemon → 连接到远程服务器 → 等待执行命令
+
+---
+
 ## 特性
 
 - 远程命令执行，实时返回 stdout/stderr/exitCode
