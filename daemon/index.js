@@ -357,14 +357,8 @@ function cleanup(signal) {
 process.on('SIGINT', () => cleanup('SIGINT'));
 process.on('SIGTERM', () => cleanup('SIGTERM'));
 
-process.on('uncaughtException', (err) => {
-  log.fatal(`Uncaught exception: ${err.message}`, { stack: err.stack });
-  cleanup('uncaughtException');
-});
-
-process.on('unhandledRejection', (reason) => {
-  log.error(`Unhandled rejection: ${reason}`);
-});
+// Note: uncaughtException/unhandledRejection handlers already defined at top of file
+// They log errors but don't exit — daemon should stay alive for next command
 
 // ============================================================
 // Config hot-reload
