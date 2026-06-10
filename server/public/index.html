@@ -186,8 +186,7 @@
 
 <!-- Tabs -->
 <div class="tabs">
-  <div class="tab active" data-panel="commands" onclick="switchTab(this)">命令</div>
-  <div class="tab" data-panel="terminal" onclick="switchTab(this)">终端</div>
+  <div class="tab active" data-panel="terminal" onclick="switchTab(this)">终端</div>
   <div class="tab" data-panel="daemons" onclick="switchTab(this)">守护进程</div>
   <div class="tab" data-panel="sessions" onclick="switchTab(this)">会话</div>
   <div class="tab" data-panel="files" onclick="switchTab(this)">文件</div>
@@ -197,34 +196,8 @@
 
 <!-- Main -->
 <div class="main">
-  <!-- Commands Panel -->
-  <div class="panel active" id="panel-commands">
-    <div class="cmd-input-area">
-      <div class="cmd-row">
-        <select class="daemon-select" id="daemonSelect"><option value="">自动选择守护进程</option></select>
-        <input class="cmd-input" id="cmdInput" placeholder="输入要执行的命令..." disabled>
-        <button class="btn btn-exec" id="btnExec" onclick="sendCommand()" disabled>执行</button>
-      </div>
-      <div class="opts-row">
-        <div class="opt-group"><label>工作目录:</label><input type="text" id="optCwd" placeholder="/路径"></div>
-        <div class="opt-group"><label>超时:</label><input type="text" id="optTimeout" value="30000" style="width:60px"></div>
-        <div class="opt-group"><input type="checkbox" id="optPty"><label for="optPty">PTY</label></div>
-        <div class="opt-group"><input type="checkbox" id="optDocker"><label for="optDocker">Docker</label></div>
-        <div class="opt-group"><label>会话:</label><input type="text" id="optSession" placeholder="会话ID"></div>
-      </div>
-    </div>
-    <div class="output-area" id="outputArea"></div>
-     <div class="sidebar" id="sidebar">
-       <div class="sidebar-title">
-         <span class="sidebar-title-text">命令历史</span>
-         <button class="sidebar-toggle" id="sidebarToggle" onclick="toggleSidebar()" title="收起/展开">&#9654;</button>
-       </div>
-       <div class="sidebar-list" id="historyList"></div>
-     </div>
-  </div>
-
   <!-- Terminal Panel -->
-  <div class="panel" id="panel-terminal">
+  <div class="panel active" id="panel-terminal">
     <div class="term-toolbar">
       <div class="cmd-row">
         <select class="daemon-select" id="termDaemonSelect"><option value="">自动选择守护进程</option></select>
@@ -361,7 +334,10 @@ function connectWS() {
         daemons = msg.daemons || [];
         updateDaemonSelect();
         updateDaemonStatus(daemons.length > 0);
-        (msg.recentHistory || []).forEach(h => addHistoryItem(h));
+        // Restore sessions from all connected daemons
+        daemons.forEach(d => {
+          ws.send(JSON.stringify({ type: 'session_list', daemonId: d.id }));
+        });
         break;
       case 'daemon_connected':
         daemons.push(msg.daemon);
@@ -372,12 +348,6 @@ function connectWS() {
         daemons = daemons.filter(d => d.id !== msg.daemonId);
         updateDaemonSelect();
         updateDaemonStatus(daemons.length > 0);
-        break;
-      case 'command_result':
-        updateOutputEntry(msg);
-        break;
-      case 'command_stream':
-        appendStream(msg);
         break;
       case 'session_created':
       case 'session_output':
@@ -396,18 +366,12 @@ function connectWS() {
 function updateDaemonStatus(connected) {
   const badge = document.getElementById('statusBadge');
   const text = document.getElementById('statusText');
-  const input = document.getElementById('cmdInput');
-  const btn = document.getElementById('btnExec');
   if (connected) {
     badge.className = 'badge online';
     text.textContent = daemons.length ? `${daemons.length} 个守护进程` : '已连接';
-    input.disabled = false;
-    btn.disabled = false;
   } else {
     badge.className = 'badge offline';
     text.textContent = '无守护进程';
-    input.disabled = true;
-    btn.disabled = true;
   }
 }
 
@@ -422,14 +386,12 @@ function updateDaemonSelect() {
       const opt = document.createElement('option');
       opt.value = d.id;
       const tags = d.info?.tags?.length ? ` [${d.info.tags.join(',')}]` : '';
-      opt.textContent = `${d.info?.hostname || d.id.slice(0,8)}${tags}`;
+      const cwd = d.info?.metadata?.cwd ? ` (${d.info.metadata.cwd.split('/').pop() || d.info.metadata.cwd})` : '';
+      opt.textContent = `${d.info?.hostname || d.id.slice(0,8)}${cwd}${tags}`;
       frag.appendChild(opt);
     });
     return frag;
   };
-  const sel = document.getElementById('daemonSelect');
-  sel.innerHTML = '';
-  sel.appendChild(buildOptions());
   const termSel = document.getElementById('termDaemonSelect');
   if (termSel) {
     termSel.innerHTML = '';
@@ -486,20 +448,57 @@ async function loadDaemons() {
   } catch (e) {}
 }
 
-async function loadSessions() {
-  try {
-    const res = await api('/api/sessions');
-    const list = await res.json();
-    const container = document.getElementById('sessionsList');
-    container.innerHTML = list.length ? '' : '<div style="color:#3d4148;font-size:12px;padding:20px;text-align:center;">暂无活跃会话</div>';
-    list.forEach(s => {
-      const card = document.createElement('div');
-      card.className = 'session-card';
-      card.innerHTML = `<div style="font-size:12px;color:#e6e1cf;">${s.id}</div>
-        <div style="font-size:11px;color:#474b52;margin-top:4px;">守护进程: ${s.daemonId} | 用户: ${s.user} | 状态: ${s.status}</div>`;
-      container.appendChild(card);
-    });
-  } catch (e) {}
+// daemonId -> sessions[] cache, populated by session_list_result
+const daemonSessionsCache = new Map();
+
+function loadSessions() {
+  daemonSessionsCache.clear();
+  const container = document.getElementById('sessionsList');
+  if (!ws || ws.readyState !== 1 || daemons.length === 0) {
+    container.innerHTML = '<div style="color:#3d4148;font-size:12px;padding:20px;text-align:center;">暂无活跃会话</div>';
+    return;
+  }
+  container.innerHTML = '<div style="color:#3d4148;font-size:12px;padding:20px;text-align:center;">加载中...</div>';
+  daemons.forEach(d => ws.send(JSON.stringify({ type: 'session_list', daemonId: d.id })));
+}
+
+function renderSessionsPanel() {
+  const container = document.getElementById('sessionsList');
+  if (!container) return;
+  const all = [...daemonSessionsCache.entries()].flatMap(([daemonId, list]) =>
+    list.map(s => ({ ...s, daemonId }))
+  );
+  if (all.length === 0) {
+    container.innerHTML = '<div style="color:#3d4148;font-size:12px;padding:20px;text-align:center;">暂无活跃会话</div>';
+    return;
+  }
+  container.innerHTML = '';
+  all.forEach(s => {
+    const uptime = Math.round((s.uptime || 0) / 1000);
+    const isMounted = termSessions.has(s.id);
+    const card = document.createElement('div');
+    card.className = 'session-card';
+    card.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <span style="font-size:12px;color:#e6e1cf;font-family:monospace;">${esc(s.command)}</span>
+        <button class="btn btn-sm" onclick="jumpToSession('${s.id}','${esc(s.command)}','${s.daemonId}')" style="padding:2px 8px;font-size:11px;">${isMounted ? '切换' : '连接'}</button>
+      </div>
+      <div style="font-size:11px;color:#474b52;margin-top:4px;">
+        ${s.daemonId.slice(0, 16)}... | 运行 ${uptime}s | ${s.cwd || ''}
+      </div>`;
+    container.appendChild(card);
+  });
+}
+
+function jumpToSession(sessionId, command, daemonId) {
+  // Switch to terminal tab first
+  const termTab = document.querySelector('.tab[data-panel="terminal"]');
+  if (termTab) switchTab(termTab);
+  // Mount if not already
+  if (!termSessions.has(sessionId)) {
+    mountTerminal(sessionId, command, daemonId);
+  }
+  switchToSession(sessionId);
 }
 
 async function loadAudit() {
@@ -519,16 +518,18 @@ async function loadAudit() {
 }
 
 async function loadStats() {
+  // Refresh daemon session counts for accurate stats
+  if (ws && ws.readyState === 1) {
+    daemons.forEach(d => ws.send(JSON.stringify({ type: 'session_list', daemonId: d.id })));
+  }
   try {
     const res = await api('/api/status');
     const data = await res.json();
     const grid = document.getElementById('statsGrid');
     grid.innerHTML = '';
     const stats = [
-      { label: '命令总数', val: data.stats.totalCommands, sub: `${data.stats.successCommands} 成功` },
-      { label: '失败', val: data.stats.failedCommands, sub: `${data.stats.pendingCommands} 待处理` },
       { label: '在线守护进程', val: data.daemons.online, sub: `共 ${data.daemons.total} 个` },
-      { label: '会话', val: data.sessions.active, sub: `共 ${data.sessions.total} 个` },
+      { label: '活跃会话', val: termSessions.size, sub: `跨 ${daemonSessionsCache.size} 个守护进程` },
       { label: '服务器运行时长', val: formatDuration(data.server.uptime * 1000), sub: `v${data.server.version}` },
       { label: '审计事件', val: data.stats.totalAuditEvents, sub: '' },
     ];
@@ -542,116 +543,13 @@ async function loadStats() {
 }
 
 // Send command
-async function sendCommand() {
-  const input = document.getElementById('cmdInput');
-  const command = input.value.trim();
-  if (!command) return;
-  input.value = '';
-
-  const daemonId = document.getElementById('daemonSelect').value || undefined;
-  const cwd = document.getElementById('optCwd').value || undefined;
-  const timeout = parseInt(document.getElementById('optTimeout').value) || 30000;
-  const pty = document.getElementById('optPty').checked;
-  const docker = document.getElementById('optDocker').checked;
-  const sessionId = document.getElementById('optSession').value || undefined;
-
-  const entryId = 'local-' + Date.now();
-  addOutputEntry({ id: entryId, command, status: 'pending' });
-
-  try {
-    const res = await api('/api/command', {
-      method: 'POST',
-      body: JSON.stringify({ command, daemonId, cwd, timeout, pty, docker, sessionId }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      updateOutputEntry({ id: entryId, command, status: 'failed', stderr: data.error, exitCode: -1 });
-    } else {
-      // Remap local entry ID and update with HTTP response data
-      const localEl = document.getElementById(`output-${entryId}`);
-      if (localEl) localEl.id = `output-${data.id}`;
-      updateOutputEntry({ id: data.id || entryId, command, stdout: data.stdout, stderr: data.stderr, exitCode: data.exitCode, duration: data.duration, status: data.exitCode === 0 ? 'success' : 'failed' });
-    }
-  } catch (e) {
-    updateOutputEntry({ id: entryId, command, status: 'failed', stderr: e.message, exitCode: -1 });
-  }
-}
-
-document.getElementById('cmdInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendCommand(); });
-
-// Output rendering
-function addOutputEntry(record) {
-  const area = document.getElementById('outputArea');
-  const entry = document.createElement('div');
-  entry.className = 'output-entry';
-  entry.id = `output-${record.id}`;
-  entry.innerHTML = `
-    <div class="output-hdr">
-      <span class="output-cmd">${esc(record.command)}</span>
-      <div class="output-meta">
-        <span class="exit-badge ${record.status === 'success' ? 'ok' : record.status === 'failed' ? 'fail' : 'pending'}">${
-          record.status === 'pending' ? '执行中...' : record.status === 'success' ? 'exit 0' : `exit ${record.exitCode ?? '?'}`
-        }</span>
-        ${record.duration ? `<span>${record.duration}ms</span>` : ''}
-      </div>
-    </div>
-    <div class="output-body" id="stdout-${record.id}">${
-      record.stdout ? esc(record.stdout) + (record.stderr ? `\n<span class="stderr">${esc(record.stderr)}</span>` : '') :
-      record.stderr ? `<span class="stderr">${esc(record.stderr)}</span>` : '<span class="empty">等待输出...</span>'
-    }</div>`;
-  area.insertBefore(entry, area.firstChild);
-}
-
-function updateOutputEntry(record) {
-  let entry = document.getElementById(`output-${record.id}`);
-  if (!entry) { addOutputEntry(record); addHistoryItem(record); return; }
-  const badge = entry.querySelector('.exit-badge');
-  badge.className = `exit-badge ${record.exitCode === 0 ? 'ok' : 'fail'}`;
-  badge.textContent = record.exitCode === 0 ? 'exit 0' : `exit ${record.exitCode}`;
-  const body = entry.querySelector('.output-body');
-  let content = '';
-  if (record.stdout) content += esc(record.stdout);
-  if (record.stderr) content += `\n<span class="stderr">${esc(record.stderr)}</span>`;
-  if (!content) content = '<span class="empty">（无输出）</span>';
-  body.innerHTML = content;
-  if (record.duration) {
-    const meta = entry.querySelector('.output-meta');
-    const span = document.createElement('span');
-    span.textContent = `${record.duration}ms`;
-    meta.appendChild(span);
-  }
-  addHistoryItem(record);
-}
-
-function appendStream(msg) {
-  const body = document.getElementById(`stdout-${msg.id}`);
-  if (!body) return;
-  if (body.querySelector('.empty')) body.innerHTML = '';
-  const span = document.createElement('span');
-  span.className = msg.stream === 'stderr' ? 'stderr' : '';
-  span.textContent = msg.data;
-  body.appendChild(span);
-  body.scrollTop = body.scrollHeight;
-}
-
-function addHistoryItem(record) {
-  const list = document.getElementById('historyList');
-  const item = document.createElement('div');
-  item.className = 'sidebar-item';
-  item.innerHTML = `<div class="cmd">${esc(record.command)}</div>
-    <div class="meta"><span>${record.exitCode === 0 ? '成功' : record.exitCode != null ? '失败' : '...'}</span><span>${new Date(record.timestamp || record.createdAt || Date.now()).toLocaleTimeString()}</span></div>`;
-  item.onclick = () => { document.getElementById('cmdInput').value = record.command; document.getElementById('cmdInput').focus(); };
-  list.insertBefore(item, list.firstChild);
-  while (list.children.length > 100) list.removeChild(list.lastChild);
-}
-
 // File upload
 async function uploadFiles(files) {
   for (const file of files) {
     const fd = new FormData();
     fd.append('file', file);
-    fd.append('daemonId', document.getElementById('daemonSelect').value || '');
-    fd.append('path', document.getElementById('optCwd').value || '.');
+    fd.append('daemonId', document.getElementById('termDaemonSelect').value || '');
+    fd.append('path', '.');
     try {
       const res = await fetch('/api/files/upload', {
         method: 'POST',
@@ -672,14 +570,6 @@ fileDrop.addEventListener('dragover', e => { e.preventDefault(); fileDrop.classL
 fileDrop.addEventListener('dragleave', () => fileDrop.classList.remove('dragover'));
 fileDrop.addEventListener('drop', e => { e.preventDefault(); fileDrop.classList.remove('dragover'); uploadFiles(e.dataTransfer.files); });
 
-// Sidebar toggle
-function toggleSidebar() {
-  const sidebar = document.getElementById('sidebar');
-  const btn = document.getElementById('sidebarToggle');
-  sidebar.classList.toggle('collapsed');
-  btn.innerHTML = sidebar.classList.contains('collapsed') ? '&#9664;' : '&#9654;';
-}
-
 // ============================================================
 // Interactive Terminal Sessions
 // ============================================================
@@ -696,7 +586,8 @@ function createSession() {
 
 function killCurrentSession() {
   if (!activeSessionId || !ws) return;
-  ws.send(JSON.stringify({ type: 'session_kill', sessionId: activeSessionId }));
+  const s = termSessions.get(activeSessionId);
+  ws.send(JSON.stringify({ type: 'session_kill', sessionId: activeSessionId, daemonId: s?.daemonId }));
 }
 
 function switchToSession(sessionId) {
@@ -736,85 +627,110 @@ function removeSessionUI(sessionId) {
 
 // Handle session messages from server
 const origWsOnMessage = null;
+
+function mountTerminal(sessionId, command, daemonId) {
+  if (termSessions.has(sessionId)) return; // already mounted
+
+  const container = document.getElementById('termContainer');
+  const wrapper = document.createElement('div');
+  wrapper.className = 'term-wrapper';
+  wrapper.dataset.sid = sessionId;
+  container.appendChild(wrapper);
+
+  const term = new Terminal({
+    cursorBlink: true,
+    fontSize: 13,
+    fontFamily: "'SF Mono','Fira Code','JetBrains Mono',monospace",
+    theme: {
+      background: '#0a0e14',
+      foreground: '#b3b1ad',
+      cursor: '#39ba6a',
+      selectionBackground: '#253340',
+      black: '#1a1e24',
+      red: '#f07178',
+      green: '#39ba6a',
+      yellow: '#e6b450',
+      blue: '#73d0ff',
+      magenta: '#d4bfff',
+      cyan: '#95e6cb',
+      white: '#b3b1ad',
+      brightBlack: '#3d4148',
+      brightRed: '#f07178',
+      brightGreen: '#39ba6a',
+      brightYellow: '#e6b450',
+      brightBlue: '#73d0ff',
+      brightMagenta: '#d4bfff',
+      brightCyan: '#95e6cb',
+      brightWhite: '#e6e1cf',
+    },
+  });
+  const fitAddon = new FitAddon.FitAddon();
+  term.loadAddon(fitAddon);
+  term.loadAddon(new WebLinksAddon.WebLinksAddon());
+  term.open(wrapper);
+  fitAddon.fit();
+
+  term.onData((data) => {
+    if (ws && ws.readyState === 1) {
+      ws.send(JSON.stringify({ type: 'session_input', sessionId, daemonId, data }));
+    }
+  });
+
+  term.onResize(({ cols, rows }) => {
+    if (ws && ws.readyState === 1) {
+      ws.send(JSON.stringify({ type: 'session_resize', sessionId, daemonId, cols, rows }));
+    }
+  });
+
+  termSessions.set(sessionId, { term, fitAddon, wrapper, daemonId });
+
+  const tab = document.createElement('div');
+  tab.className = 'term-session-tab';
+  tab.dataset.sid = sessionId;
+  tab.innerHTML = `<span>${esc(command.split('/').pop() || command)}</span><span class="close-tab" onclick="event.stopPropagation();ws&&ws.send(JSON.stringify({type:'session_kill',sessionId:'${sessionId}',daemonId:'${daemonId}'}))">×</span>`;
+  tab.onclick = () => switchToSession(sessionId);
+  document.getElementById('termSessionTabs').appendChild(tab);
+
+  const ro = new ResizeObserver(() => fitAddon.fit());
+  ro.observe(wrapper);
+
+  return { term, fitAddon, wrapper, tab };
+}
+
 function handleSessionMessage(msg) {
   switch (msg.type) {
     case 'session_created': {
-      const container = document.getElementById('termContainer');
-      const wrapper = document.createElement('div');
-      wrapper.className = 'term-wrapper active';
-      wrapper.dataset.sid = msg.sessionId;
-      container.appendChild(wrapper);
+      mountTerminal(msg.sessionId, msg.command, msg.daemonId);
 
-      const term = new Terminal({
-        cursorBlink: true,
-        fontSize: 13,
-        fontFamily: "'SF Mono','Fira Code','JetBrains Mono',monospace",
-        theme: {
-          background: '#0a0e14',
-          foreground: '#b3b1ad',
-          cursor: '#39ba6a',
-          selectionBackground: '#253340',
-          black: '#1a1e24',
-          red: '#f07178',
-          green: '#39ba6a',
-          yellow: '#e6b450',
-          blue: '#73d0ff',
-          magenta: '#d4bfff',
-          cyan: '#95e6cb',
-          white: '#b3b1ad',
-          brightBlack: '#3d4148',
-          brightRed: '#f07178',
-          brightGreen: '#39ba6a',
-          brightYellow: '#e6b450',
-          brightBlue: '#73d0ff',
-          brightMagenta: '#d4bfff',
-          brightCyan: '#95e6cb',
-          brightWhite: '#e6e1cf',
-        },
-      });
-      const fitAddon = new FitAddon.FitAddon();
-      term.loadAddon(fitAddon);
-      term.loadAddon(new WebLinksAddon.WebLinksAddon());
-      term.open(wrapper);
-      fitAddon.fit();
-
-      // Send input to server
-      term.onData((data) => {
-        if (ws && ws.readyState === 1) {
-          ws.send(JSON.stringify({ type: 'session_input', sessionId: msg.sessionId, data }));
-        }
-      });
-
-      // Resize
-      term.onResize(({ cols, rows }) => {
-        if (ws && ws.readyState === 1) {
-          ws.send(JSON.stringify({ type: 'session_resize', sessionId: msg.sessionId, cols, rows }));
-        }
-      });
-
-      termSessions.set(msg.sessionId, { term, fitAddon, wrapper });
-
-      // Add tab
-      const tab = document.createElement('div');
-      tab.className = 'term-session-tab active';
-      tab.dataset.sid = msg.sessionId;
-      tab.innerHTML = `<span>${esc(msg.command.split('/').pop() || msg.command)}</span><span class="close-tab" onclick="event.stopPropagation();ws&&ws.send(JSON.stringify({type:'session_kill',sessionId:'${msg.sessionId}'}))">×</span>`;
-      tab.onclick = () => switchToSession(msg.sessionId);
-      document.getElementById('termSessionTabs').appendChild(tab);
-
-      // Deactivate other tabs
-      document.querySelectorAll('.term-session-tab').forEach(t => {
-        if (t.dataset.sid !== msg.sessionId) t.classList.remove('active');
-      });
+      // Deactivate other tabs and focus new one
+      document.querySelectorAll('.term-session-tab').forEach(t => t.classList.remove('active'));
+      const tab = document.querySelector(`.term-session-tab[data-sid="${msg.sessionId}"]`);
+      if (tab) tab.classList.add('active');
 
       activeSessionId = msg.sessionId;
       document.getElementById('termPlaceholder').style.display = 'none';
       document.getElementById('btnKillSession').disabled = false;
-      term.focus();
 
-      // Resize observer
-      const ro = new ResizeObserver(() => fitAddon.fit());
-      ro.observe(wrapper);
+      const s = termSessions.get(msg.sessionId);
+      if (s) { s.wrapper.classList.add('active'); s.term.focus(); }
+      break;
+    }
+
+    case 'session_list_result': {
+      // Update cache and sessions panel
+      daemonSessionsCache.set(msg.daemonId, msg.sessions || []);
+      renderSessionsPanel();
+
+      // Restore terminal tabs for sessions not yet mounted
+      (msg.sessions || []).forEach(session => {
+        if (termSessions.has(session.id)) return;
+        mountTerminal(session.id, session.command, msg.daemonId);
+        const s = termSessions.get(session.id);
+        if (s) s.term.write(`\x1b[90m--- 已恢复会话 (运行中 ${Math.round(session.uptime / 1000)}s) ---\x1b[0m\r\n`);
+      });
+      if (!activeSessionId && termSessions.size > 0) {
+        switchToSession([...termSessions.keys()][0]);
+      }
       break;
     }
 

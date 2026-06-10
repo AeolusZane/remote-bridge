@@ -13,24 +13,29 @@
 
 ## 快速开始
 
+### Server
+
 ```bash
-# 安装依赖
-cd remote-bridge && npm install
-
-# 启动 Server
-node server/index.js
-
-# 启动 Daemon（新终端）
-node daemon/index.js
-
-# 执行命令
-curl -X POST http://localhost:3000/api/command \
-  -H "Authorization: Bearer default-token" \
-  -H "Content-Type: application/json" \
-  -d '{"command":"echo hello"}'
+./server.sh          # 启动（自动安装依赖）
+./server.sh stop     # 停止
+./server.sh restart  # 重启
 ```
 
 访问 `http://localhost:3000/` 打开 Web 终端。
+
+### Daemon
+
+Daemon 从**当前目录**启动，每个目录对应一个独立实例：
+
+```bash
+# 在任意目录启动
+cd /path/to/your/project
+/path/to/remote-bridge/daemon.sh          # 启动
+/path/to/remote-bridge/daemon.sh stop     # 停止（需在同一目录执行）
+/path/to/remote-bridge/daemon.sh restart  # 重启
+```
+
+多个目录同时启动多个 Daemon，前端下拉框会显示各自的目录名加以区分。
 
 ## 文档
 

@@ -51,15 +51,35 @@ class SessionManager {
     const cols = opts.cols || 120;
     const rows = opts.rows || 40;
 
-    // Parse command into program + args
+    // Parse command into program + args.
+    // Enrich PATH with common tool directories so bare commands like "node",
+    // "python", "vim" are found even when the daemon was started without a
+    // full login shell environment.
+    const enrichedPath = [
+      '/opt/homebrew/bin',
+      '/opt/homebrew/sbin',
+      '/usr/local/bin',
+      '/usr/bin',
+      '/bin',
+      '/usr/sbin',
+      '/sbin',
+      process.env.PATH || '',
+    ].join(':');
+
     let program, args;
-    if (opts.command) {
-      const parts = command.split(/\s+/);
-      program = parts[0];
-      args = parts.slice(1);
-    } else {
+    if (!opts.command) {
       program = this.defaultShell;
       args = [];
+    } else {
+      const parts = command.split(/\s+/);
+      if (parts[0].startsWith('/')) {
+        program = parts[0];
+        args = parts.slice(1);
+      } else {
+        // Bare command — wrap in shell so PATH is resolved at spawn time
+        program = process.env.SHELL || this.defaultShell;
+        args = ['-c', `exec ${command}`];
+      }
     }
 
     log.info(`Creating session [${sessionId.slice(0, 8)}]: ${program} ${args.join(' ')}`);
@@ -69,7 +89,7 @@ class SessionManager {
       cols,
       rows,
       cwd: opts.cwd || process.cwd(),
-      env: { ...process.env, ...opts.env },
+      env: { ...process.env, PATH: enrichedPath, ...opts.env },
     });
 
     const session = {
