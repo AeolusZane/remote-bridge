@@ -1,191 +1,191 @@
-# Remote Bridge Production
+# Remote Bridge 生产版
 
-Production-grade remote command bridge system. Cloud server sends commands, local daemon executes them.
+生产级远程命令桥接系统。云服务器发送命令，本地守护进程执行。
 
-## Architecture
+## 架构
 
 ```
 ┌──────────────────────────────────┐     WebSocket (WSS)     ┌──────────────────────────────────┐
-│         Cloud Server             │ ◄──────────────────────► │         Local Daemon             │
-│                                  │      Long Connection     │                                  │
+│           云服务器                │ ◄──────────────────────► │         本地守护进程              │
+│                                  │        长连接             │                                  │
 │  ┌────────────────────────────┐  │                          │  ┌────────────────────────────┐  │
-│  │ Web Console (Browser UI)   │  │   Command / Result       │  │ Command Executor           │  │
-│  │ - Command execution        │  │   File Transfer          │  │ - Shell (child_process)    │  │
-│  │ - Daemon management        │  │   Heartbeat              │  │ - PTY (node-pty)           │  │
-│  │ - Session management       │  │                          │  │ - Docker sandbox           │  │
-│  │ - File upload/download     │  │                          │  └────────────────────────────┘  │
-│  │ - Audit log viewer         │  │                          │  ┌────────────────────────────┐  │
-│  │ - Stats dashboard          │  │                          │  │ File Transfer              │  │
-│  └────────────────────────────┘  │                          │  │ - Chunked upload/download  │  │
-│  ┌────────────────────────────┐  │                          │  │ - Directory listing        │  │
-│  │ HTTP API (RESTful)         │  │                          │  └────────────────────────────┘  │
-│  │ - Auth (JWT + RBAC)        │  │                          │  ┌────────────────────────────┐  │
-│  │ - Command dispatch         │  │                          │  │ Self-ops                   │  │
-│  │ - File transfer            │  │                          │  │ - PID lock (single inst)   │  │
-│  │ - History & audit          │  │                          │  │ - Auto-reconnect           │  │
-│  │ - Sessions                 │  │                          │  │ - Config hot-reload        │  │
-│  └────────────────────────────┘  │                          │  │ - Graceful shutdown        │  │
+│  │ Web 控制台（浏览器 UI）     │  │   命令 / 结果            │  │ 命令执行器                  │  │
+│  │ - 命令执行                  │  │   文件传输               │  │ - Shell (child_process)    │  │
+│  │ - 守护进程管理              │  │   心跳                   │  │ - PTY (node-pty)           │  │
+│  │ - 会话管理                  │  │                          │  │ - Docker 沙箱              │  │
+│  │ - 文件上传/下载             │  │                          │  └────────────────────────────┘  │
+│  │ - 审计日志查看              │  │                          │  ┌────────────────────────────┐  │
+│  │ - 统计面板                  │  │                          │  │ 文件传输                    │  │
+│  └────────────────────────────┘  │                          │  │ - 分块上传/下载             │  │
+│  ┌────────────────────────────┐  │                          │  │ - 目录列表                  │  │
+│  │ HTTP API (RESTful)          │  │                          │  └────────────────────────────┘  │
+│  │ - 认证 (JWT + RBAC)         │  │                          │  ┌────────────────────────────┐  │
+│  │ - 命令调度                  │  │                          │  │ 自运维                      │  │
+│  │ - 文件传输                  │  │                          │  │ - PID 锁（单实例）          │  │
+│  │ - 历史与审计                │  │                          │  │ - 自动重连                  │  │
+│  │ - 会话管理                  │  │                          │  │ - 配置热重载                │  │
+│  └────────────────────────────┘  │                          │  │ - 优雅关闭                  │  │
 │  ┌────────────────────────────┐  │                          │  └────────────────────────────┘  │
-│  │ Observability              │  │                          │                                  │
-│  │ - /healthz health check    │  │                          │                                  │
-│  │ - /metrics Prometheus      │  │                          │                                  │
-│  │ - Structured JSON logging  │  │                          │                                  │
-│  │ - SQLite audit trail       │  │                          │                                  │
+│  │ 可观测性                    │  │                          │                                  │
+│  │ - /healthz 健康检查         │  │                          │                                  │
+│  │ - /metrics Prometheus 指标  │  │                          │                                  │
+│  │ - 结构化 JSON 日志          │  │                          │                                  │
+│  │ - SQLite 审计追踪           │  │                          │                                  │
 │  └────────────────────────────┘  │                          │                                  │
 │  ┌────────────────────────────┐  │                          │                                  │
-│  │ Security                   │  │                          │                                  │
-│  │ - JWT + refresh tokens     │  │                          │                                  │
-│  │ - RBAC (admin/ops/viewer)  │  │                          │                                  │
-│  │ - Rate limiting            │  │                          │                                  │
-│  │ - IP whitelist             │  │                          │                                  │
-│  │ - Command blacklist        │  │                          │                                  │
+│  │ 安全                        │  │                          │                                  │
+│  │ - JWT + 刷新令牌            │  │                          │                                  │
+│  │ - RBAC (管理员/运维/只读)   │  │                          │                                  │
+│  │ - 速率限制                  │  │                          │                                  │
+│  │ - IP 白名单                 │  │                          │                                  │
+│  │ - 命令黑名单                │  │                          │                                  │
 │  └────────────────────────────┘  │                          │                                  │
 └──────────────────────────────────┘                          └──────────────────────────────────┘
 ```
 
-## Quick Start
+## 快速开始
 
-### 1. Install dependencies
+### 1. 安装依赖
 
 ```bash
 cd remote-bridge-prod
 npm install
 ```
 
-### 2. Configure
+### 2. 配置
 
 ```bash
 cp .env.example .env
-# Edit .env with your settings
-# IMPORTANT: Change JWT_SECRET and AUTH_TOKEN
+# 编辑 .env 配置
+# 重要：请修改 JWT_SECRET 和 AUTH_TOKEN
 ```
 
-### 3. Start Server (on your cloud machine)
+### 3. 启动服务端（在云服务器上）
 
 ```bash
-# Via CLI
+# 通过 CLI
 node bin/cli.js server --port=3000 --token=your-secret
 
-# Or directly
+# 或直接运行
 npm run server
 ```
 
-### 4. Start Daemon (on your local machine)
+### 4. 启动守护进程（在本地机器上）
 
 ```bash
-# Via CLI
+# 通过 CLI
 node bin/cli.js daemon --server=ws://your-cloud-ip:3000/ws --token=your-secret
 
-# Or directly
+# 或直接运行
 npm run daemon
 ```
 
-### 5. Use
+### 5. 使用
 
-- **Web Console**: Open `http://your-cloud-ip:3000` in browser
-- **CLI**: `node bin/cli.js exec "ls -la" --server=http://your-cloud-ip:3000 --token=your-secret`
-- **API**: `curl -H "Authorization: Bearer your-token" http://your-cloud-ip:3000/api/status`
+- **Web 控制台**：在浏览器中打开 `http://your-cloud-ip:3000`
+- **CLI**：`node bin/cli.js exec "ls -la" --server=http://your-cloud-ip:3000 --token=your-secret`
+- **API**：`curl -H "Authorization: Bearer your-token" http://your-cloud-ip:3000/api/status`
 
-## CLI Reference
-
-```
-remote-bridge server              Start cloud server
-remote-bridge daemon              Start local daemon
-remote-bridge status              Check server status
-remote-bridge exec <command>      Execute remote command
-remote-bridge history             View command history
-remote-bridge user add            Add user (--username --password --role)
-remote-bridge install-service     Generate systemd/launchd service file
-```
-
-### Common flags
+## CLI 命令参考
 
 ```
---server=<url>      Server URL
---token=<token>     Auth token
---port=<port>       Server port
---log-level=<lvl>   trace|debug|info|warn|error
---log-format=<fmt>  text|json
---timeout=<ms>      Command timeout
---verbose           Extra details
+remote-bridge server              启动云服务器
+remote-bridge daemon              启动本地守护进程
+remote-bridge status              检查服务器状态
+remote-bridge exec <命令>         执行远程命令
+remote-bridge history             查看命令历史
+remote-bridge user add            添加用户（--username --password --role）
+remote-bridge install-service     生成 systemd/launchd 服务文件
+```
+
+### 通用参数
+
+```
+--server=<url>      服务器地址
+--token=<token>     认证令牌
+--port=<port>       服务器端口
+--log-level=<级别>  trace|debug|info|warn|error
+--log-format=<格式> text|json
+--timeout=<毫秒>    命令超时时间
+--verbose           显示详细信息
 ```
 
 ## HTTP API
 
-All API endpoints require `Authorization: Bearer <token>` header.
+所有 API 端点需要 `Authorization: Bearer <token>` 请求头。
 
-### Auth
+### 认证
 
-| Method | Path | Description |
-|--------|------|-------------|
-| POST | `/api/auth/login` | Login with username/password, returns JWT |
-| POST | `/api/auth/refresh` | Refresh access token |
-| POST | `/api/auth/register` | Register new user (admin only) |
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| POST | `/api/auth/login` | 用户名/密码登录，返回 JWT |
+| POST | `/api/auth/refresh` | 刷新访问令牌 |
+| POST | `/api/auth/register` | 注册新用户（仅管理员） |
 
-### Commands
+### 命令
 
-| Method | Path | Description |
-|--------|------|-------------|
-| POST | `/api/command` | Execute command on daemon |
-| GET | `/api/history` | Command history (with filters) |
-| GET | `/api/history/:id` | Single command detail |
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| POST | `/api/command` | 在守护进程上执行命令 |
+| GET | `/api/history` | 命令历史（支持过滤） |
+| GET | `/api/history/:id` | 单条命令详情 |
 
-### Daemons
+### 守护进程
 
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/daemons` | List connected daemons |
-| GET | `/api/daemons/:id` | Single daemon detail |
-| GET | `/api/status` | System status overview |
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| GET | `/api/daemons` | 列出已连接的守护进程 |
+| GET | `/api/daemons/:id` | 单个守护进程详情 |
+| GET | `/api/status` | 系统状态概览 |
 
-### Sessions
+### 会话
 
-| Method | Path | Description |
-|--------|------|-------------|
-| POST | `/api/sessions` | Create session |
-| GET | `/api/sessions` | List sessions |
-| GET | `/api/sessions/:id` | Session detail |
-| GET | `/api/sessions/:id/output` | Session output buffer |
-| DELETE | `/api/sessions/:id` | Close session |
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| POST | `/api/sessions` | 创建会话 |
+| GET | `/api/sessions` | 列出会话 |
+| GET | `/api/sessions/:id` | 会话详情 |
+| GET | `/api/sessions/:id/output` | 会话输出缓冲 |
+| DELETE | `/api/sessions/:id` | 关闭会话 |
 
-### Files
+### 文件
 
-| Method | Path | Description |
-|--------|------|-------------|
-| POST | `/api/files/upload` | Upload file to daemon |
-| POST | `/api/files/download` | Download file from daemon |
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| POST | `/api/files/upload` | 上传文件到守护进程 |
+| POST | `/api/files/download` | 从守护进程下载文件 |
 
-### Observability
+### 可观测性
 
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/healthz` | Health check |
-| GET | `/metrics` | Prometheus metrics |
-| GET | `/api/audit` | Audit log (admin only) |
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| GET | `/healthz` | 健康检查 |
+| GET | `/metrics` | Prometheus 指标 |
+| GET | `/api/audit` | 审计日志（仅管理员） |
 
-## RBAC Roles
+## RBAC 角色
 
-| Role | Permissions |
-|------|------------|
-| admin | Everything (user management, audit log, all operations) |
-| operator | Send commands, read daemons, transfer files, read history |
-| viewer | Read-only: view daemons, commands, history |
+| 角色 | 权限 |
+|------|------|
+| 管理员 (admin) | 全部权限（用户管理、审计日志、所有操作） |
+| 运维 (operator) | 发送命令、读取守护进程、传输文件、读取历史 |
+| 只读 (viewer) | 只读：查看守护进程、命令、历史 |
 
-Default admin credentials: `admin` / `admin` (change immediately after first login)
+默认管理员凭据：`admin` / `admin`（首次登录后请立即修改）
 
-## Security Features
+## 安全特性
 
-- **JWT authentication** with access + refresh tokens
-- **RBAC** with 3 built-in roles
-- **Rate limiting** (token bucket, per-IP)
-- **IP whitelist** (optional)
-- **Command blacklist** (blocks `rm -rf /`, `mkfs`, fork bombs, etc.)
-- **Command whitelist** (optional, restricts to allowed commands only)
-- **Audit logging** (all commands and auth events to SQLite)
-- **Docker sandbox** (isolated execution with no network)
-- **Resource limits** (max concurrent commands, output size, timeout)
+- **JWT 认证**：访问令牌 + 刷新令牌
+- **RBAC**：3 个内置角色
+- **速率限制**：令牌桶算法，按 IP 限制
+- **IP 白名单**（可选）
+- **命令黑名单**：阻止 `rm -rf /`、`mkfs`、fork bomb 等危险命令
+- **命令白名单**（可选）：仅允许指定命令执行
+- **审计日志**：所有命令和认证事件记录到 SQLite
+- **Docker 沙箱**：隔离执行，禁止网络访问
+- **资源限制**：最大并发命令数、输出大小、超时时间
 
-## System Service Installation
+## 系统服务安装
 
 ```bash
 # Linux (systemd)
@@ -200,7 +200,7 @@ cp com.remotebridge.daemon.plist ~/Library/LaunchAgents/
 launchctl load ~/Library/LaunchAgents/com.remotebridge.daemon.plist
 ```
 
-## Project Structure
+## 项目结构
 
 ```
 remote-bridge-prod/
@@ -208,40 +208,40 @@ remote-bridge-prod/
 ├── .env.example
 ├── README.md
 ├── bin/
-│   └── cli.js                    # Unified CLI entry point
+│   └── cli.js                    # 统一 CLI 入口
 ├── common/
-│   ├── logger.js                 # Structured logger (JSON/text)
-│   ├── config.js                 # Config loader (env + file + hot-reload)
-│   └── pid-lock.js               # PID file single-instance lock
+│   ├── logger.js                 # 结构化日志（JSON/文本）
+│   ├── config.js                 # 配置加载（环境变量 + 文件 + 热重载）
+│   └── pid-lock.js               # PID 文件单实例锁
 ├── server/
-│   ├── index.js                  # Server main entry (661 lines)
+│   ├── index.js                  # 服务端主入口（661 行）
 │   ├── modules/
-│   │   ├── auth.js               # JWT + RBAC authentication
-│   │   ├── rate-limiter.js       # Token bucket rate limiter
-│   │   ├── audit-log.js          # SQLite audit trail + command history
-│   │   ├── daemon-registry.js    # Daemon connection management
-│   │   ├── command-queue.js      # Command queue + offline buffering
-│   │   └── session-manager.js    # Persistent terminal sessions
+│   │   ├── auth.js               # JWT + RBAC 认证
+│   │   ├── rate-limiter.js       # 令牌桶速率限制器
+│   │   ├── audit-log.js          # SQLite 审计追踪 + 命令历史
+│   │   ├── daemon-registry.js    # 守护进程连接管理
+│   │   ├── command-queue.js      # 命令队列 + 离线缓冲
+│   │   └── session-manager.js    # 持久化终端会话
 │   └── public/
-│       └── index.html            # Web console UI
+│       └── index.html            # Web 控制台 UI
 ├── daemon/
-│   ├── index.js                  # Daemon main entry (381 lines)
+│   ├── index.js                  # 守护进程主入口（381 行）
 │   └── modules/
-│       ├── executor.js           # Command execution (shell/PTY/Docker)
-│       └── file-transfer.js      # Bidirectional file transfer
+│       ├── executor.js           # 命令执行（Shell/PTY/Docker）
+│       └── file-transfer.js      # 双向文件传输
 └── test/
-    └── test-all.js               # Integration tests
+    └── test-all.js               # 集成测试
 ```
 
-## Production Deployment Checklist
+## 生产部署清单
 
-1. Change `JWT_SECRET` to a strong random value
-2. Change `AUTH_TOKEN` to a strong password
-3. Change default admin password after first login
-4. Set up HTTPS/WSS (nginx reverse proxy + Let's Encrypt)
-5. Configure `IP_WHITELIST` for production
-6. Enable `DOCKER_ENABLED` for sandboxed execution
-7. Set `LOG_FORMAT=json` for log aggregation
-8. Set up Prometheus scraping on `/metrics`
-9. Install as system service for auto-restart
-10. Set up monitoring alerts on `/healthz`
+1. 将 `JWT_SECRET` 修改为强随机值
+2. 将 `AUTH_TOKEN` 修改为强密码
+3. 首次登录后修改默认管理员密码
+4. 配置 HTTPS/WSS（nginx 反向代理 + Let's Encrypt）
+5. 生产环境配置 `IP_WHITELIST`
+6. 启用 `DOCKER_ENABLED` 进行沙箱执行
+7. 设置 `LOG_FORMAT=json` 用于日志聚合
+8. 配置 Prometheus 抓取 `/metrics`
+9. 安装为系统服务实现自动重启
+10. 基于 `/healthz` 配置监控告警

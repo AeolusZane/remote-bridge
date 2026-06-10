@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Remote Bridge Console</title>
+<title>远程桥接控制台</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body { font-family: 'SF Mono','Fira Code','JetBrains Mono','Cascadia Code',monospace; background: #0a0e14; color: #b3b1ad; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
@@ -135,20 +135,20 @@
 <!-- Auth Modal -->
 <div class="auth-overlay" id="authOverlay">
   <div class="auth-modal">
-    <h2>Remote Bridge</h2>
-    <p>Connect to your bridge server</p>
+    <h2>远程桥接</h2>
+    <p>连接到你的桥接服务器</p>
     <div class="auth-tabs">
-      <div class="auth-tab active" onclick="switchAuthTab('token')">Token</div>
-      <div class="auth-tab" onclick="switchAuthTab('login')">Login</div>
+      <div class="auth-tab active" onclick="switchAuthTab('token')">令牌</div>
+      <div class="auth-tab" onclick="switchAuthTab('login')">登录</div>
     </div>
     <div id="authTokenForm">
-      <input type="password" id="tokenInput" placeholder="Auth Token or JWT" autofocus>
+      <input type="password" id="tokenInput" placeholder="认证令牌或 JWT" autofocus>
     </div>
     <div id="authLoginForm" class="hidden">
-      <input type="text" id="usernameInput" placeholder="Username">
-      <input type="password" id="passwordInput" placeholder="Password">
+      <input type="text" id="usernameInput" placeholder="用户名">
+      <input type="password" id="passwordInput" placeholder="密码">
     </div>
-    <button class="btn btn-exec" onclick="authenticate()">Connect</button>
+    <button class="btn btn-exec" onclick="authenticate()">连接</button>
   </div>
 </div>
 
@@ -156,7 +156,7 @@
 <div class="header">
   <div class="header-left">
     <div class="logo">Remote<span>Bridge</span></div>
-    <span class="badge offline" id="statusBadge"><span class="dot"></span><span id="statusText">Disconnected</span></span>
+    <span class="badge offline" id="statusBadge"><span class="dot"></span><span id="statusText">未连接</span></span>
   </div>
   <div style="display:flex;gap:8px;align-items:center;">
     <span style="font-size:11px;color:#3d4148;" id="serverInfo"></span>
@@ -165,12 +165,12 @@
 
 <!-- Tabs -->
 <div class="tabs">
-  <div class="tab active" data-panel="commands" onclick="switchTab(this)">Commands</div>
-  <div class="tab" data-panel="daemons" onclick="switchTab(this)">Daemons</div>
-  <div class="tab" data-panel="sessions" onclick="switchTab(this)">Sessions</div>
-  <div class="tab" data-panel="files" onclick="switchTab(this)">Files</div>
-  <div class="tab" data-panel="audit" onclick="switchTab(this)">Audit Log</div>
-  <div class="tab" data-panel="stats" onclick="switchTab(this)">Stats</div>
+  <div class="tab active" data-panel="commands" onclick="switchTab(this)">命令</div>
+  <div class="tab" data-panel="daemons" onclick="switchTab(this)">守护进程</div>
+  <div class="tab" data-panel="sessions" onclick="switchTab(this)">会话</div>
+  <div class="tab" data-panel="files" onclick="switchTab(this)">文件</div>
+  <div class="tab" data-panel="audit" onclick="switchTab(this)">审计日志</div>
+  <div class="tab" data-panel="stats" onclick="switchTab(this)">统计</div>
 </div>
 
 <!-- Main -->
@@ -179,21 +179,21 @@
   <div class="panel active" id="panel-commands">
     <div class="cmd-input-area">
       <div class="cmd-row">
-        <select class="daemon-select" id="daemonSelect"><option value="">Auto select daemon</option></select>
-        <input class="cmd-input" id="cmdInput" placeholder="Enter command to execute..." disabled>
-        <button class="btn btn-exec" id="btnExec" onclick="sendCommand()" disabled>Run</button>
+        <select class="daemon-select" id="daemonSelect"><option value="">自动选择守护进程</option></select>
+        <input class="cmd-input" id="cmdInput" placeholder="输入要执行的命令..." disabled>
+        <button class="btn btn-exec" id="btnExec" onclick="sendCommand()" disabled>执行</button>
       </div>
       <div class="opts-row">
-        <div class="opt-group"><label>CWD:</label><input type="text" id="optCwd" placeholder="/path"></div>
-        <div class="opt-group"><label>Timeout:</label><input type="text" id="optTimeout" value="30000" style="width:60px"></div>
+        <div class="opt-group"><label>工作目录:</label><input type="text" id="optCwd" placeholder="/路径"></div>
+        <div class="opt-group"><label>超时:</label><input type="text" id="optTimeout" value="30000" style="width:60px"></div>
         <div class="opt-group"><input type="checkbox" id="optPty"><label for="optPty">PTY</label></div>
         <div class="opt-group"><input type="checkbox" id="optDocker"><label for="optDocker">Docker</label></div>
-        <div class="opt-group"><label>Session:</label><input type="text" id="optSession" placeholder="session-id"></div>
+        <div class="opt-group"><label>会话:</label><input type="text" id="optSession" placeholder="会话ID"></div>
       </div>
     </div>
     <div class="output-area" id="outputArea"></div>
     <div class="sidebar">
-      <div class="sidebar-title">Command History</div>
+      <div class="sidebar-title">命令历史</div>
       <div class="sidebar-list" id="historyList"></div>
     </div>
   </div>
@@ -211,8 +211,8 @@
   <!-- Files Panel -->
   <div class="panel" id="panel-files">
     <div class="file-drop" id="fileDrop" onclick="document.getElementById('fileInput').click()">
-      Drop files here or click to upload<br>
-      <span style="font-size:11px;color:#3d4148;">Files will be transferred to the selected daemon</span>
+      将文件拖放到此处或点击上传<br>
+      <span style="font-size:11px;color:#3d4148;">文件将传输到所选守护进程</span>
     </div>
     <input type="file" id="fileInput" class="hidden" multiple onchange="uploadFiles(this.files)">
     <div style="padding:0 16px 16px;overflow-y:auto;flex:1;" id="filesList"></div>
@@ -222,7 +222,7 @@
   <div class="panel" id="panel-audit">
     <div style="overflow-y:auto;flex:1;">
       <table class="audit-table">
-        <thead><tr><th>Time</th><th>Event</th><th>User</th><th>Details</th><th>Severity</th></tr></thead>
+        <thead><tr><th>时间</th><th>事件</th><th>用户</th><th>详情</th><th>级别</th></tr></thead>
         <tbody id="auditBody"></tbody>
       </table>
     </div>
@@ -347,12 +347,12 @@ function updateDaemonStatus(connected) {
   const btn = document.getElementById('btnExec');
   if (connected) {
     badge.className = 'badge online';
-    text.textContent = daemons.length ? `${daemons.length} daemon${daemons.length > 1 ? 's' : ''}` : 'Connected';
+    text.textContent = daemons.length ? `${daemons.length} 个守护进程` : '已连接';
     input.disabled = false;
     btn.disabled = false;
   } else {
     badge.className = 'badge offline';
-    text.textContent = 'No daemons';
+    text.textContent = '无守护进程';
     input.disabled = true;
     btn.disabled = true;
   }
@@ -360,7 +360,7 @@ function updateDaemonStatus(connected) {
 
 function updateDaemonSelect() {
   const sel = document.getElementById('daemonSelect');
-  sel.innerHTML = '<option value="">Auto select daemon</option>';
+  sel.innerHTML = '<option value="">自动选择守护进程</option>';
   daemons.forEach(d => {
     const opt = document.createElement('option');
     opt.value = d.id;
@@ -378,7 +378,7 @@ async function api(path, options = {}) {
   if (res.status === 401) {
     localStorage.removeItem('bridge_token');
     document.getElementById('authOverlay').classList.remove('hidden');
-    throw new Error('Session expired');
+    throw new Error('会话已过期');
   }
   return res;
 }
@@ -387,7 +387,7 @@ async function loadStatus() {
   try {
     const res = await api('/api/status');
     const data = await res.json();
-    document.getElementById('serverInfo').textContent = `v${data.server.version} | uptime ${Math.round(data.server.uptime)}s`;
+    document.getElementById('serverInfo').textContent = `v${data.server.version} | 运行 ${Math.round(data.server.uptime)}秒`;
   } catch (e) {}
 }
 
@@ -396,7 +396,7 @@ async function loadDaemons() {
     const res = await api('/api/daemons');
     const list = await res.json();
     const container = document.getElementById('daemonsList');
-    container.innerHTML = list.length ? '' : '<div style="color:#3d4148;font-size:12px;padding:20px;text-align:center;">No daemons connected</div>';
+    container.innerHTML = list.length ? '' : '<div style="color:#3d4148;font-size:12px;padding:20px;text-align:center;">暂无守护进程连接</div>';
     list.forEach(d => {
       const card = document.createElement('div');
       card.className = 'daemon-card';
@@ -407,11 +407,11 @@ async function loadDaemons() {
         </div>
         <div class="daemon-detail">
           ID: <span>${d.id}</span><br>
-          Platform: <span>${esc(d.info.platform)} (${d.info.arch})</span><br>
-          User: <span>${esc(d.info.user)}</span><br>
+          平台: <span>${esc(d.info.platform)} (${d.info.arch})</span><br>
+          用户: <span>${esc(d.info.user)}</span><br>
           Node: <span>${d.info.nodeVersion}</span><br>
-          Active cmds: <span>${d.activeCommands}</span> | Total: <span>${d.totalCommands}</span><br>
-          Uptime: <span>${formatDuration(d.uptime)}</span>
+          活跃命令: <span>${d.activeCommands}</span> | 总计: <span>${d.totalCommands}</span><br>
+          运行时长: <span>${formatDuration(d.uptime)}</span>
         </div>`;
       container.appendChild(card);
     });
@@ -423,12 +423,12 @@ async function loadSessions() {
     const res = await api('/api/sessions');
     const list = await res.json();
     const container = document.getElementById('sessionsList');
-    container.innerHTML = list.length ? '' : '<div style="color:#3d4148;font-size:12px;padding:20px;text-align:center;">No active sessions</div>';
+    container.innerHTML = list.length ? '' : '<div style="color:#3d4148;font-size:12px;padding:20px;text-align:center;">暂无活跃会话</div>';
     list.forEach(s => {
       const card = document.createElement('div');
       card.className = 'session-card';
       card.innerHTML = `<div style="font-size:12px;color:#e6e1cf;">${s.id}</div>
-        <div style="font-size:11px;color:#474b52;margin-top:4px;">Daemon: ${s.daemonId} | User: ${s.user} | Status: ${s.status}</div>`;
+        <div style="font-size:11px;color:#474b52;margin-top:4px;">守护进程: ${s.daemonId} | 用户: ${s.user} | 状态: ${s.status}</div>`;
       container.appendChild(card);
     });
   } catch (e) {}
@@ -457,12 +457,12 @@ async function loadStats() {
     const grid = document.getElementById('statsGrid');
     grid.innerHTML = '';
     const stats = [
-      { label: 'Total Commands', val: data.stats.totalCommands, sub: `${data.stats.successCommands} success` },
-      { label: 'Failed', val: data.stats.failedCommands, sub: `${data.stats.pendingCommands} pending` },
-      { label: 'Daemons Online', val: data.daemons.online, sub: `${data.daemons.total} total` },
-      { label: 'Sessions', val: data.sessions.active, sub: `${data.sessions.total} total` },
-      { label: 'Server Uptime', val: formatDuration(data.server.uptime * 1000), sub: `v${data.server.version}` },
-      { label: 'Audit Events', val: data.stats.totalAuditEvents, sub: '' },
+      { label: '命令总数', val: data.stats.totalCommands, sub: `${data.stats.successCommands} 成功` },
+      { label: '失败', val: data.stats.failedCommands, sub: `${data.stats.pendingCommands} 待处理` },
+      { label: '在线守护进程', val: data.daemons.online, sub: `共 ${data.daemons.total} 个` },
+      { label: '会话', val: data.sessions.active, sub: `共 ${data.sessions.total} 个` },
+      { label: '服务器运行时长', val: formatDuration(data.server.uptime * 1000), sub: `v${data.server.version}` },
+      { label: '审计事件', val: data.stats.totalAuditEvents, sub: '' },
     ];
     stats.forEach(s => {
       const card = document.createElement('div');
@@ -517,13 +517,13 @@ function addOutputEntry(record) {
       <span class="output-cmd">${esc(record.command)}</span>
       <div class="output-meta">
         <span class="exit-badge ${record.status === 'success' ? 'ok' : record.status === 'failed' ? 'fail' : 'pending'}">${
-          record.status === 'pending' ? 'running...' : record.status === 'success' ? 'exit 0' : `exit ${record.exitCode ?? '?'}`
+          record.status === 'pending' ? '执行中...' : record.status === 'success' ? 'exit 0' : `exit ${record.exitCode ?? '?'}`
         }</span>
         ${record.duration ? `<span>${record.duration}ms</span>` : ''}
       </div>
     </div>
     <div class="output-body" id="stdout-${record.id}">${
-      record.stderr ? `<span class="stderr">${esc(record.stderr)}</span>` : '<span class="empty">Waiting for output...</span>'
+      record.stderr ? `<span class="stderr">${esc(record.stderr)}</span>` : '<span class="empty">等待输出...</span>'
     }</div>`;
   area.insertBefore(entry, area.firstChild);
 }
@@ -538,7 +538,7 @@ function updateOutputEntry(record) {
   let content = '';
   if (record.stdout) content += esc(record.stdout);
   if (record.stderr) content += `\n<span class="stderr">${esc(record.stderr)}</span>`;
-  if (!content) content = '<span class="empty">(no output)</span>';
+  if (!content) content = '<span class="empty">（无输出）</span>';
   body.innerHTML = content;
   if (record.duration) {
     const meta = entry.querySelector('.output-meta');
@@ -565,7 +565,7 @@ function addHistoryItem(record) {
   const item = document.createElement('div');
   item.className = 'sidebar-item';
   item.innerHTML = `<div class="cmd">${esc(record.command)}</div>
-    <div class="meta"><span>${record.exitCode === 0 ? 'ok' : record.exitCode != null ? 'fail' : '...'}</span><span>${new Date(record.timestamp || record.createdAt || Date.now()).toLocaleTimeString()}</span></div>`;
+    <div class="meta"><span>${record.exitCode === 0 ? '成功' : record.exitCode != null ? '失败' : '...'}</span><span>${new Date(record.timestamp || record.createdAt || Date.now()).toLocaleTimeString()}</span></div>`;
   item.onclick = () => { document.getElementById('cmdInput').value = record.command; document.getElementById('cmdInput').focus(); };
   list.insertBefore(item, list.firstChild);
   while (list.children.length > 100) list.removeChild(list.lastChild);
@@ -585,7 +585,7 @@ async function uploadFiles(files) {
         body: fd,
       });
       const data = await res.json();
-      addOutputEntry({ id: 'file-' + Date.now(), command: `upload ${file.name}`, status: res.ok ? 'success' : 'failed', stdout: res.ok ? `Uploaded: ${data.filename} (${data.size} bytes)` : data.error, exitCode: res.ok ? 0 : 1 });
+       addOutputEntry({ id: 'file-' + Date.now(), command: `上传 ${file.name}`, status: res.ok ? 'success' : 'failed', stdout: res.ok ? `已上传: ${data.filename} (${data.size} 字节)` : data.error, exitCode: res.ok ? 0 : 1 });
     } catch (e) {
       addOutputEntry({ id: 'file-' + Date.now(), command: `upload ${file.name}`, status: 'failed', stderr: e.message, exitCode: -1 });
     }
