@@ -133,6 +133,7 @@ log.info(`Connecting to ${SERVER_URL}...`);
     connected = false;
     stopHeartbeat();
     log.warn(`Disconnected (code: ${code}, reason: ${reason || 'none'})`);
+    log.debug(`WS close stack trace: ${new Error().stack}`);
     scheduleReconnect();
   });
 
@@ -277,6 +278,7 @@ async function handleCommand(msg) {
     });
 
     log.info(`Completed [${id.slice(0, 8)}]: exit ${result.exitCode} (${result.duration}ms)`);
+    log.debug(`Active processes: ${executor.activeCount}, WS state: ${ws ? ws.readyState : 'null'}`);
   } catch (e) {
     log.error(`Failed [${id.slice(0, 8)}]: ${e.message}`);
     sendSafe({
