@@ -36,8 +36,10 @@ process.on('unhandledRejection', (reason, promise) => {
   log.error(`UNHANDLED REJECTION: ${reason instanceof Error ? reason.message + '\n' + reason.stack : reason}`);
 });
 
-// PID lock
-const pidLock = new PidLock(config.get('ops.daemonPidFile', config.get('ops.pidFile', './bridge-daemon.pid')));
+// PID lock — support multiple daemons via DAEMON_ID env var
+const daemonId_env = process.env.DAEMON_ID || '';
+const defaultPidFile = daemonId_env ? `./bridge-daemon-${daemonId_env}.pid` : './bridge-daemon.pid';
+const pidLock = new PidLock(config.get('ops.daemonPidFile', config.get('ops.pidFile', defaultPidFile)));
 try { pidLock.acquire(); } catch (e) { log.fatal(e.message); process.exit(1); }
 
 // Modules
@@ -62,8 +64,11 @@ let reconnectAttempts = 0;
 // Daemon Info
 // ============================================================
 function getDaemonInfo() {
+  const tags = [];
+  if (daemonId_env) tags.push(daemonId_env);
+  
   return {
-    id: daemonId || `daemon-${os.hostname()}-${Date.now().toString(36)}`,
+    id: daemonId || daemonId_env || `daemon-${os.hostname()}-${Date.now().toString(36)}`,
     hostname: os.hostname(),
     platform: `${os.type()} ${os.release()}`,
     arch: os.arch(),
@@ -72,10 +77,11 @@ function getDaemonInfo() {
     cpus: os.cpus().length,
     memory: Math.round(os.totalmem() / (1024 * 1024 * 1024)) + 'GB',
     uptime: os.uptime(),
-    tags: [],
+    tags,
     metadata: {
       cwd: process.cwd(),
       pid: process.pid,
+      daemonId: daemonId_env || null,
     },
   };
 }
@@ -88,7 +94,10 @@ function connect() {
     return;
   }
 
-  log.info(`Connecting to ${SERVER_URL}...`);
+  if (daemonId_env) {
+  log.info(`Daemon ID: ${daemonId_env}`);
+}
+log.info(`Connecting to ${SERVER_URL}...`);
 
   try {
     ws = new WebSocket(SERVER_URL, {
