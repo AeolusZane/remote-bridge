@@ -21,7 +21,15 @@ const { FileTransfer } = require('./modules/file-transfer');
 const { SessionManager } = require('./modules/session-manager');
 
 let nodePty;
-try { nodePty = require('node-pty'); } catch (_) { nodePty = null; }
+try {
+  nodePty = require('node-pty');
+  // Ensure the native spawn-helper is executable (npx cache may lose +x)
+  try {
+    const { execSync } = require('child_process');
+    const p = require('path').dirname(require.resolve('node-pty/package.json'));
+    execSync(`chmod +x "${p}/prebuilds/"*/spawn-helper 2>/dev/null || true`, { shell: true });
+  } catch (_) {}
+} catch (_) { nodePty = null; }
 
 // ============================================================
 // Initialize
