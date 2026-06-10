@@ -22,15 +22,16 @@ class AuthManager {
     this.jwtExpiresIn = config.get('auth.jwtExpiresIn', '24h');
     this.jwtRefreshExpiresIn = config.get('auth.jwtRefreshExpiresIn', '7d');
     this.authToken = config.get('auth.authToken', '');
+    this.adminPassword = config.get('auth.adminPassword', 'admin');
     this.users = new Map();  // username -> { passwordHash, role }
     this.refreshTokens = new Set();
   }
 
   // Initialize with default admin user
   async init() {
-    const hash = await bcrypt.hash('admin', 10);
+    const hash = await bcrypt.hash(this.adminPassword, 10);
     this.users.set('admin', { passwordHash: hash, role: 'admin' });
-    log.info('Auth manager initialized (default admin user created)');
+    log.info(`Auth manager initialized (default admin user created)`);
   }
 
   // Register a new user

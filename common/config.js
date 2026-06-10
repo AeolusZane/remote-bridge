@@ -39,7 +39,7 @@ class Config {
   _defaults() {
     return {
       server: { port: 3000, host: '0.0.0.0' },
-      auth: { jwtSecret: 'change-me', jwtExpiresIn: '24h', jwtRefreshExpiresIn: '7d', authToken: 'default-token' },
+      auth: { jwtSecret: 'change-me', jwtExpiresIn: '24h', jwtRefreshExpiresIn: '7d', authToken: 'default-token', adminPassword: 'admin' },
       security: { rateLimitWindow: 60000, rateLimitMax: 100, ipWhitelist: [] },
       daemon: { server: 'ws://localhost:3000/ws', token: '', jwtToken: '', reconnectDelay: 3000, reconnectJitter: 2000 },
       exec: { timeout: 30000, maxBuffer: 10 * 1024 * 1024, shell: '/bin/sh', maxConcurrent: 5, maxOutputSize: 1024 * 1024 },
@@ -94,6 +94,7 @@ class Config {
     if (env.JWT_SECRET) cfg.auth = { ...cfg.auth, jwtSecret: env.JWT_SECRET };
     if (env.JWT_EXPIRES_IN) cfg.auth = { ...cfg.auth, jwtExpiresIn: env.JWT_EXPIRES_IN };
     if (env.AUTH_TOKEN) cfg.auth = { ...cfg.auth, authToken: env.AUTH_TOKEN };
+    if (env.AUTH_ADMIN_PASSWORD) cfg.auth = { ...cfg.auth, adminPassword: env.AUTH_ADMIN_PASSWORD };
 
     // Security
     if (env.RATE_LIMIT_WINDOW_MS) cfg.security = { ...cfg.security, rateLimitWindow: parseInt(env.RATE_LIMIT_WINDOW_MS) };
