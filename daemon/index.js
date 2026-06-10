@@ -29,7 +29,7 @@ config.load();
 const log = new Logger({ level: config.get('log.level'), format: config.get('log.format'), context: { module: 'daemon' } });
 
 // PID lock
-const pidLock = new PidLock(config.get('ops.pidFile', './bridge-daemon.pid'));
+const pidLock = new PidLock(config.get('ops.daemonPidFile', config.get('ops.pidFile', './bridge-daemon.pid')));
 try { pidLock.acquire(); } catch (e) { log.fatal(e.message); process.exit(1); }
 
 // Modules

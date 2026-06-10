@@ -51,7 +51,7 @@ class Config {
       metrics: { enabled: true, path: '/metrics' },
       health: { path: '/healthz' },
       tenancy: { maxDaemons: 10, sessionTimeout: 3600000, queueSize: 1000 },
-      ops: { pidFile: './bridge.pid', configWatch: true, autoUpdate: false, shutdownTimeout: 30000 },
+      ops: { pidFile: './bridge.pid', daemonPidFile: './bridge-daemon.pid', configWatch: true, autoUpdate: false, shutdownTimeout: 30000 },
     };
   }
 

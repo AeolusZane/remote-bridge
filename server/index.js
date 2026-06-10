@@ -505,7 +505,7 @@ daemonWss.on('connection', (ws, req) => {
 
     try {
       const msg = JSON.parse(data);
-      handleDaemonMessage(daemonEntry, msg);
+      handleDaemonMessage(daemonEntry, msg, ws);
     } catch (e) {
       log.error(`Invalid daemon message: ${e.message}`);
     }
@@ -526,11 +526,13 @@ daemonWss.on('connection', (ws, req) => {
   });
 });
 
-function handleDaemonMessage(daemonEntry, msg) {
+function handleDaemonMessage(daemonEntry, msg, ws) {
   switch (msg.type) {
     case 'heartbeat':
       registry.heartbeat(daemonEntry.id);
-      ws.send?.(JSON.stringify({ type: 'heartbeat_ack' }));
+      if (ws && ws.readyState === 1) {
+        ws.send(JSON.stringify({ type: 'heartbeat_ack' }));
+      }
       break;
 
     case 'command_result':
