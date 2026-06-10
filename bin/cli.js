@@ -83,6 +83,10 @@ switch (command) {
     installService(positional[1] || 'daemon');
     break;
 
+  case 'stop':
+    stopProcess(positional[1] || 'daemon');
+    break;
+
   case 'help':
   case undefined:
     showHelp();
@@ -292,6 +296,37 @@ WantedBy=multi-user.target
   }
 }
 
+function stopProcess(type) {
+  const pidFile = type === 'server'
+    ? (flags['pid-file'] || './bridge.pid')
+    : (flags['pid-file'] || './bridge-daemon.pid');
+
+  if (!fs.existsSync(pidFile)) {
+    console.error(`Not running (no PID file at ${pidFile}).`);
+    process.exit(1);
+  }
+
+  const pid = parseInt(fs.readFileSync(pidFile, 'utf-8').trim(), 10);
+  try {
+    process.kill(pid, 0); // check if exists
+    process.kill(pid, 'SIGTERM');
+    console.log(`Stopped ${type} (PID ${pid}).`);
+    // Wait briefly then force kill
+    setTimeout(() => {
+      try { process.kill(pid, 'SIGKILL'); } catch (_) {}
+      try { fs.unlinkSync(pidFile); } catch (_) {}
+    }, 3000);
+  } catch (e) {
+    if (e.code === 'ESRCH') {
+      console.log(`Process ${pid} not found, removing stale PID file.`);
+      try { fs.unlinkSync(pidFile); } catch (_) {}
+    } else {
+      console.error(`Failed to stop: ${e.message}`);
+      process.exit(1);
+    }
+  }
+}
+
 function showHelp() {
   console.log(`
 Remote Bridge v2.0 - Production Remote Command Bridge
@@ -300,8 +335,9 @@ USAGE:
   remote-bridge <command> [options]
 
 COMMANDS:
-  server              Start the cloud server
+  server              Start the server
   daemon              Start the local daemon
+  stop [type]         Stop server or daemon (default: daemon)
   status              Check server status
   exec <command>      Execute a command on remote daemon
   history             View command history

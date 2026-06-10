@@ -1,11 +1,21 @@
 {
   "name": "remote-bridge-prod",
-  "version": "2.0.0",
-  "description": "Production-grade remote command bridge - cloud sends commands, local executes",
-  "main": "server/index.js",
+  "version": "2.0.2",
+  "description": "让 AI Agent 在本地机器执行命令、传输文件的远程桥接网关",
   "bin": {
-    "remote-bridge": "./bin/cli.js"
+    "remote-bridge": "bin/cli.js"
   },
+  "preferGlobal": true,
+  "files": [
+    "bin/",
+    "server/",
+    "daemon/",
+    "common/",
+    "package.json",
+    "README.md",
+    "LICENSE",
+    ".env.example"
+  ],
   "scripts": {
     "server": "node server/index.js",
     "daemon": "node daemon/index.js",
@@ -13,7 +23,8 @@
     "test": "node test/run-all.js",
     "test:integration": "node test/integration.js",
     "dev:server": "NODE_ENV=development node server/index.js",
-    "dev:daemon": "NODE_ENV=development node daemon/index.js"
+    "dev:daemon": "NODE_ENV=development node daemon/index.js",
+    "postinstall": "chmod +x node_modules/node-pty/prebuilds/*/spawn-helper 2>/dev/null || true"
   },
   "dependencies": {
     "express": "^4.18.2",
