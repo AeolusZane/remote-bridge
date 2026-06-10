@@ -561,6 +561,27 @@ function handleDaemonMessage(daemonEntry, msg, ws) {
       }
       broadcastToWeb({ type: 'daemon_info_update', daemonId: daemonEntry.id, info: msg.info });
       break;
+
+    // ---- Interactive Session Messages ----
+    case 'session_created':
+      broadcastToWeb({ type: 'session_created', ...msg, daemonId: daemonEntry.id });
+      break;
+
+    case 'session_output':
+      broadcastToWeb({ type: 'session_output', ...msg, daemonId: daemonEntry.id });
+      break;
+
+    case 'session_exit':
+      broadcastToWeb({ type: 'session_exit', ...msg, daemonId: daemonEntry.id });
+      break;
+
+    case 'session_error':
+      broadcastToWeb({ type: 'session_error', ...msg, daemonId: daemonEntry.id });
+      break;
+
+    case 'session_list_result':
+      broadcastToWeb({ type: 'session_list_result', ...msg, daemonId: daemonEntry.id });
+      break;
   }
 }
 
@@ -579,6 +600,16 @@ webWss.on('connection', (ws) => {
     recentHistory: audit.getHistory({ limit: 20 }),
   }));
 
+  // Handle messages from web clients
+  ws.on('message', (data) => {
+    try {
+      const msg = JSON.parse(data);
+      handleWebMessage(ws, msg);
+    } catch (e) {
+      log.error(`Invalid web message: ${e.message}`);
+    }
+  });
+
   ws.on('close', () => webClients.delete(ws));
   ws.on('error', () => webClients.delete(ws));
 });
@@ -587,6 +618,25 @@ function broadcastToWeb(msg) {
   const data = JSON.stringify(msg);
   for (const client of webClients) {
     if (client.readyState === 1) client.send(data);
+  }
+}
+
+function handleWebMessage(ws, msg) {
+  // Route session commands to daemon
+  switch (msg.type) {
+    case 'session_create':
+    case 'session_input':
+    case 'session_resize':
+    case 'session_kill':
+    case 'session_list': {
+      const daemon = msg.daemonId ? registry.get(msg.daemonId) : registry.selectBest();
+      if (!daemon?.ws || daemon.ws.readyState !== 1) {
+        ws.send(JSON.stringify({ type: 'error', message: 'No daemon available' }));
+        return;
+      }
+      daemon.ws.send(JSON.stringify(msg));
+      break;
+    }
   }
 }
 

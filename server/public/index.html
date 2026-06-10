@@ -4,6 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>远程桥接控制台</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css">
+<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/addon-web-links@0.11.0/lib/addon-web-links.min.js"></script>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body { font-family: 'SF Mono','Fira Code','JetBrains Mono','Cascadia Code',monospace; background: #0a0e14; color: #b3b1ad; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
@@ -126,6 +130,18 @@
   .file-drop { border: 2px dashed #1b2028; border-radius: 8px; padding: 32px; text-align: center; color: #474b52; font-size: 12px; cursor: pointer; transition: border-color 0.2s; margin: 16px; }
   .file-drop:hover, .file-drop.dragover { border-color: #39ba6a; color: #39ba6a; }
 
+  /* Terminal */
+  .term-toolbar { padding: 10px 16px; background: #0d1117; border-bottom: 1px solid #1b2028; flex-shrink: 0; }
+  .term-session-tabs { display: flex; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
+  .term-session-tab { padding: 4px 12px; border-radius: 4px 4px 0 0; font-size: 11px; cursor: pointer; background: #1a1e24; color: #474b52; border: 1px solid #1b2028; border-bottom: none; display: flex; align-items: center; gap: 6px; }
+  .term-session-tab.active { background: #0a0e14; color: #e6e1cf; border-color: #39ba6a; }
+  .term-session-tab .close-tab { font-size: 14px; line-height: 1; opacity: 0.5; }
+  .term-session-tab .close-tab:hover { opacity: 1; color: #f07178; }
+  .term-container { flex: 1; position: relative; background: #0a0e14; }
+  .term-placeholder { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .term-wrapper { position: absolute; inset: 0; display: none; }
+  .term-wrapper.active { display: block; }
+
   .hidden { display: none !important; }
 
   /* Scrollbar */
@@ -171,6 +187,7 @@
 <!-- Tabs -->
 <div class="tabs">
   <div class="tab active" data-panel="commands" onclick="switchTab(this)">命令</div>
+  <div class="tab" data-panel="terminal" onclick="switchTab(this)">终端</div>
   <div class="tab" data-panel="daemons" onclick="switchTab(this)">守护进程</div>
   <div class="tab" data-panel="sessions" onclick="switchTab(this)">会话</div>
   <div class="tab" data-panel="files" onclick="switchTab(this)">文件</div>
@@ -204,6 +221,26 @@
        </div>
        <div class="sidebar-list" id="historyList"></div>
      </div>
+  </div>
+
+  <!-- Terminal Panel -->
+  <div class="panel" id="panel-terminal">
+    <div class="term-toolbar">
+      <div class="cmd-row">
+        <select class="daemon-select" id="termDaemonSelect"><option value="">自动选择守护进程</option></select>
+        <input class="cmd-input" id="termCmdInput" placeholder="启动程序 (node, python, vim, bash...)" style="max-width:300px">
+        <button class="btn btn-exec" id="btnNewSession" onclick="createSession()">新建终端</button>
+        <button class="btn btn-danger btn-sm" id="btnKillSession" onclick="killCurrentSession()" disabled>结束</button>
+      </div>
+      <div class="term-session-tabs" id="termSessionTabs"></div>
+    </div>
+    <div class="term-container" id="termContainer">
+      <div class="term-placeholder" id="termPlaceholder">
+        <div style="font-size:32px;margin-bottom:12px;opacity:0.3;">⌨</div>
+        <div style="color:#474b52;font-size:13px;">点击上方「新建终端」启动交互式会话</div>
+        <div style="color:#3d4148;font-size:11px;margin-top:6px;">支持 node、python、vim、bash 等交互式程序</div>
+      </div>
+    </div>
   </div>
 
   <!-- Daemons Panel -->
@@ -342,6 +379,13 @@ function connectWS() {
       case 'command_stream':
         appendStream(msg);
         break;
+      case 'session_created':
+      case 'session_output':
+      case 'session_exit':
+      case 'session_error':
+      case 'session_list_result':
+        handleSessionMessage(msg);
+        break;
     }
   };
 
@@ -368,14 +412,29 @@ function updateDaemonStatus(connected) {
 }
 
 function updateDaemonSelect() {
+  const buildOptions = () => {
+    const frag = document.createDocumentFragment();
+    const autoOpt = document.createElement('option');
+    autoOpt.value = '';
+    autoOpt.textContent = '自动选择守护进程';
+    frag.appendChild(autoOpt);
+    daemons.forEach(d => {
+      const opt = document.createElement('option');
+      opt.value = d.id;
+      const tags = d.info?.tags?.length ? ` [${d.info.tags.join(',')}]` : '';
+      opt.textContent = `${d.info?.hostname || d.id.slice(0,8)}${tags}`;
+      frag.appendChild(opt);
+    });
+    return frag;
+  };
   const sel = document.getElementById('daemonSelect');
-  sel.innerHTML = '<option value="">自动选择守护进程</option>';
-  daemons.forEach(d => {
-    const opt = document.createElement('option');
-    opt.value = d.id;
-    opt.textContent = `${d.info.hostname} (${d.info.platform})`;
-    sel.appendChild(opt);
-  });
+  sel.innerHTML = '';
+  sel.appendChild(buildOptions());
+  const termSel = document.getElementById('termDaemonSelect');
+  if (termSel) {
+    termSel.innerHTML = '';
+    termSel.appendChild(buildOptions());
+  }
 }
 
 // API helpers
@@ -619,6 +678,167 @@ function toggleSidebar() {
   const btn = document.getElementById('sidebarToggle');
   sidebar.classList.toggle('collapsed');
   btn.innerHTML = sidebar.classList.contains('collapsed') ? '&#9664;' : '&#9654;';
+}
+
+// ============================================================
+// Interactive Terminal Sessions
+// ============================================================
+const termSessions = new Map(); // sessionId -> { term, fitAddon, wrapper }
+let activeSessionId = null;
+
+function createSession() {
+  const cmd = document.getElementById('termCmdInput').value.trim() || '/bin/bash';
+  const daemonId = document.getElementById('termDaemonSelect').value;
+  if (!ws || ws.readyState !== 1) return;
+  ws.send(JSON.stringify({ type: 'session_create', command: cmd, daemonId, cols: 120, rows: 40 }));
+  document.getElementById('termCmdInput').value = '';
+}
+
+function killCurrentSession() {
+  if (!activeSessionId || !ws) return;
+  ws.send(JSON.stringify({ type: 'session_kill', sessionId: activeSessionId }));
+}
+
+function switchToSession(sessionId) {
+  activeSessionId = sessionId;
+  // Update tab active state
+  document.querySelectorAll('.term-session-tab').forEach(t => t.classList.toggle('active', t.dataset.sid === sessionId));
+  // Show correct terminal
+  document.querySelectorAll('.term-wrapper').forEach(w => w.classList.toggle('active', w.dataset.sid === sessionId));
+  document.getElementById('termPlaceholder').style.display = 'none';
+  document.getElementById('btnKillSession').disabled = false;
+  // Refit
+  const s = termSessions.get(sessionId);
+  if (s) { s.fitAddon.fit(); s.term.focus(); }
+}
+
+function removeSessionUI(sessionId) {
+  const s = termSessions.get(sessionId);
+  if (s) {
+    s.wrapper.remove();
+    s.term.dispose();
+    termSessions.delete(sessionId);
+  }
+  const tab = document.querySelector(`.term-session-tab[data-sid="${sessionId}"]`);
+  if (tab) tab.remove();
+  if (activeSessionId === sessionId) {
+    activeSessionId = null;
+    document.getElementById('btnKillSession').disabled = true;
+    const remaining = [...termSessions.keys()];
+    if (remaining.length > 0) {
+      switchToSession(remaining[remaining.length - 1]);
+    } else {
+      document.getElementById('termPlaceholder').style.display = 'flex';
+      document.querySelectorAll('.term-wrapper').forEach(w => w.classList.remove('active'));
+    }
+  }
+}
+
+// Handle session messages from server
+const origWsOnMessage = null;
+function handleSessionMessage(msg) {
+  switch (msg.type) {
+    case 'session_created': {
+      const container = document.getElementById('termContainer');
+      const wrapper = document.createElement('div');
+      wrapper.className = 'term-wrapper active';
+      wrapper.dataset.sid = msg.sessionId;
+      container.appendChild(wrapper);
+
+      const term = new Terminal({
+        cursorBlink: true,
+        fontSize: 13,
+        fontFamily: "'SF Mono','Fira Code','JetBrains Mono',monospace",
+        theme: {
+          background: '#0a0e14',
+          foreground: '#b3b1ad',
+          cursor: '#39ba6a',
+          selectionBackground: '#253340',
+          black: '#1a1e24',
+          red: '#f07178',
+          green: '#39ba6a',
+          yellow: '#e6b450',
+          blue: '#73d0ff',
+          magenta: '#d4bfff',
+          cyan: '#95e6cb',
+          white: '#b3b1ad',
+          brightBlack: '#3d4148',
+          brightRed: '#f07178',
+          brightGreen: '#39ba6a',
+          brightYellow: '#e6b450',
+          brightBlue: '#73d0ff',
+          brightMagenta: '#d4bfff',
+          brightCyan: '#95e6cb',
+          brightWhite: '#e6e1cf',
+        },
+      });
+      const fitAddon = new FitAddon.FitAddon();
+      term.loadAddon(fitAddon);
+      term.loadAddon(new WebLinksAddon.WebLinksAddon());
+      term.open(wrapper);
+      fitAddon.fit();
+
+      // Send input to server
+      term.onData((data) => {
+        if (ws && ws.readyState === 1) {
+          ws.send(JSON.stringify({ type: 'session_input', sessionId: msg.sessionId, data }));
+        }
+      });
+
+      // Resize
+      term.onResize(({ cols, rows }) => {
+        if (ws && ws.readyState === 1) {
+          ws.send(JSON.stringify({ type: 'session_resize', sessionId: msg.sessionId, cols, rows }));
+        }
+      });
+
+      termSessions.set(msg.sessionId, { term, fitAddon, wrapper });
+
+      // Add tab
+      const tab = document.createElement('div');
+      tab.className = 'term-session-tab active';
+      tab.dataset.sid = msg.sessionId;
+      tab.innerHTML = `<span>${esc(msg.command.split('/').pop() || msg.command)}</span><span class="close-tab" onclick="event.stopPropagation();ws&&ws.send(JSON.stringify({type:'session_kill',sessionId:'${msg.sessionId}'}))">×</span>`;
+      tab.onclick = () => switchToSession(msg.sessionId);
+      document.getElementById('termSessionTabs').appendChild(tab);
+
+      // Deactivate other tabs
+      document.querySelectorAll('.term-session-tab').forEach(t => {
+        if (t.dataset.sid !== msg.sessionId) t.classList.remove('active');
+      });
+
+      activeSessionId = msg.sessionId;
+      document.getElementById('termPlaceholder').style.display = 'none';
+      document.getElementById('btnKillSession').disabled = false;
+      term.focus();
+
+      // Resize observer
+      const ro = new ResizeObserver(() => fitAddon.fit());
+      ro.observe(wrapper);
+      break;
+    }
+
+    case 'session_output': {
+      const s = termSessions.get(msg.sessionId);
+      if (s) s.term.write(msg.data);
+      break;
+    }
+
+    case 'session_exit': {
+      const s = termSessions.get(msg.sessionId);
+      if (s) {
+        s.term.write(`\r\n\x1b[90m--- Process exited (code: ${msg.exitCode ?? '?'}) ---\x1b[0m\r\n`);
+      }
+      setTimeout(() => removeSessionUI(msg.sessionId), 3000);
+      break;
+    }
+
+    case 'session_error': {
+      const s = termSessions.get(msg.sessionId);
+      if (s) s.term.write(`\r\n\x1b[31mError: ${msg.error}\x1b[0m\r\n`);
+      break;
+    }
+  }
 }
 
 // Helpers

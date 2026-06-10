@@ -18,6 +18,7 @@ const config = require('../common/config');
 const { PidLock } = require('../common/pid-lock');
 const { CommandExecutor } = require('./modules/executor');
 const { FileTransfer } = require('./modules/file-transfer');
+const { SessionManager } = require('./modules/session-manager');
 
 let nodePty;
 try { nodePty = require('node-pty'); } catch (_) { nodePty = null; }
@@ -45,6 +46,7 @@ try { pidLock.acquire(); } catch (e) { log.fatal(e.message); process.exit(1); }
 // Modules
 const executor = new CommandExecutor(config);
 const fileTransfer = new FileTransfer(config);
+const sessionManager = new SessionManager(config);
 
 // Connection state
 const SERVER_URL = config.get('daemon.server', 'ws://localhost:3000/ws');
@@ -78,6 +80,8 @@ function getDaemonInfo() {
     memory: Math.round(os.totalmem() / (1024 * 1024 * 1024)) + 'GB',
     uptime: os.uptime(),
     tags,
+    ptyAvailable: sessionManager.ptyAvailable,
+    activeSessions: sessionManager.count,
     metadata: {
       cwd: process.cwd(),
       pid: process.pid,
@@ -246,6 +250,27 @@ function handleMessage(msg) {
       sendSafe({ type: 'pong', timestamp: Date.now() });
       break;
 
+    // ---- Interactive Session Messages ----
+    case 'session_create':
+      handleSessionCreate(msg);
+      break;
+
+    case 'session_input':
+      sessionManager.write(msg.sessionId, msg.data);
+      break;
+
+    case 'session_resize':
+      sessionManager.resize(msg.sessionId, msg.cols, msg.rows);
+      break;
+
+    case 'session_kill':
+      sessionManager.kill(msg.sessionId);
+      break;
+
+    case 'session_list':
+      sendSafe({ type: 'session_list_result', sessions: sessionManager.list() });
+      break;
+
     default:
       log.debug(`Unknown message type: ${msg.type}`);
   }
@@ -289,6 +314,31 @@ async function handleCommand(msg) {
       exitCode: -1,
       duration: 0,
     });
+  }
+}
+
+// ============================================================
+// Interactive Session Handlers
+// ============================================================
+function handleSessionCreate(msg) {
+  const { id, command, cwd, env, cols, rows } = msg;
+
+  try {
+    const result = sessionManager.create(
+      { command, cwd, env, cols, rows },
+      // Output callback — stream terminal data back
+      (data) => sendSafe({ type: 'session_output', sessionId: result.sessionId, data }),
+      // Exit callback — notify server
+      ({ exitCode, signal }) => {
+        sendSafe({ type: 'session_exit', sessionId: result.sessionId, exitCode, signal });
+      },
+    );
+
+    sendSafe({ type: 'session_created', id, ...result });
+    log.info(`Session created [${result.sessionId.slice(0, 8)}]: ${result.command} (PID: ${result.pid})`);
+  } catch (e) {
+    sendSafe({ type: 'session_error', id, error: e.message });
+    log.error(`Session create failed: ${e.message}`);
   }
 }
 
@@ -337,8 +387,9 @@ function sendSafe(msg) {
 function cleanup(signal) {
   log.info(`Received ${signal}, shutting down...`);
 
-  // Kill all running commands
+  // Kill all running commands and sessions
   executor.killAll();
+  sessionManager.killAll();
 
   // Close WebSocket
   if (ws) {
