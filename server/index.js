@@ -425,9 +425,20 @@ app.get(config.get('metrics.path', '/metrics'), async (req, res) => {
 const server = http.createServer(app);
 
 // Daemon WebSocket
-const daemonWss = new WebSocketServer({ server, path: '/ws' });
+const daemonWss = new WebSocketServer({ noServer: true, perMessageDeflate: false });
 // Web client WebSocket
-const webWss = new WebSocketServer({ server, path: '/ws/web' });
+const webWss = new WebSocketServer({ noServer: true, perMessageDeflate: false });
+
+server.on('upgrade', (req, socket, head) => {
+  const pathname = req.url.split('?')[0];
+  if (pathname === '/ws') {
+    daemonWss.handleUpgrade(req, socket, head, (ws) => daemonWss.emit('connection', ws, req));
+  } else if (pathname === '/ws/web') {
+    webWss.handleUpgrade(req, socket, head, (ws) => webWss.emit('connection', ws, req));
+  } else {
+    socket.destroy();
+  }
+});
 
 // ---------- Daemon WebSocket Handler ----------
 daemonWss.on('connection', (ws, req) => {

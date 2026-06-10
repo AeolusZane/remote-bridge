@@ -19,6 +19,9 @@ const { PidLock } = require('../common/pid-lock');
 const { CommandExecutor } = require('./modules/executor');
 const { FileTransfer } = require('./modules/file-transfer');
 
+let nodePty;
+try { nodePty = require('node-pty'); } catch (_) { nodePty = null; }
+
 // ============================================================
 // Initialize
 // ============================================================
@@ -81,11 +84,7 @@ function connect() {
 
   try {
     ws = new WebSocket(SERVER_URL, {
-      perMessageDeflate: {
-        zlibDeflateOptions: { chunkSize: 1024, memLevel: 7, level: 3 },
-        zlibInflateOptions: { chunkSize: 10 * 1024 },
-        threshold: 1024,
-      },
+      perMessageDeflate: false,
       handshakeTimeout: 10000,
     });
   } catch (e) {
