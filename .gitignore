@@ -8,3 +8,5 @@ logs/
 *.service
 *.plist
 package-lock.json
+.DS_Store
+.claude/

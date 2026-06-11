@@ -31,7 +31,29 @@ Claude 会：启动 Daemon → 连接到远程服务器 → 等待执行命令
 
 ## 快速开始
 
-### Server
+### 一行命令启动（npx）
+
+无需克隆项目，有 Node.js 18+ 即可：
+
+**作为服务器：**
+
+```bash
+npx remote-bridge-prod server --token=8888
+```
+
+访问 `http://localhost:3000` 打开 Web 控制台（默认账号：`admin` / `admin`）。
+
+**作为客户端（Daemon）：**
+
+```bash
+# 在你想暴露给 AI 的目录执行
+cd /path/to/your/project
+npx remote-bridge-prod daemon --server=ws://服务器IP:3000/ws --token=8888
+```
+
+当前目录即为 Daemon 的工作目录，AI 可在此目录下执行命令、传输文件。
+
+### Server（传统方式）
 
 ```bash
 ./server.sh          # 启动（自动安装依赖）

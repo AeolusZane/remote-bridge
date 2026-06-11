@@ -36,12 +36,8 @@
   .panel.active { display: flex; }
 
   /* Command Panel */
-  .cmd-input-area { padding: 12px 16px; background: #0d1117; border-bottom: 1px solid #1b2028; flex-shrink: 0; }
   .cmd-row { display: flex; gap: 8px; align-items: center; }
   .daemon-select { background: #1a1e24; border: 1px solid #1b2028; border-radius: 4px; padding: 7px 10px; color: #b3b1ad; font-family: inherit; font-size: 12px; outline: none; min-width: 160px; }
-  .cmd-input { flex: 1; background: #1a1e24; border: 1px solid #1b2028; border-radius: 4px; padding: 7px 12px; color: #e6e1cf; font-family: inherit; font-size: 13px; outline: none; transition: border-color 0.2s; }
-  .cmd-input:focus { border-color: #39ba6a; }
-  .cmd-input::placeholder { color: #3d4148; }
   .btn { padding: 7px 16px; border-radius: 4px; font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; border: none; transition: all 0.15s; }
   .btn-exec { background: #39ba6a; color: #0a0e14; }
   .btn-exec:hover { background: #4ac97b; }
@@ -122,9 +118,6 @@
   .auth-modal input { width: 100%; background: #1a1e24; border: 1px solid #1b2028; border-radius: 4px; padding: 8px 12px; color: #e6e1cf; font-family: inherit; font-size: 13px; outline: none; margin-bottom: 12px; }
   .auth-modal input:focus { border-color: #39ba6a; }
   .auth-modal .btn { width: 100%; padding: 9px; }
-  .auth-tabs { display: flex; gap: 0; margin-bottom: 16px; border: 1px solid #1b2028; border-radius: 4px; overflow: hidden; }
-  .auth-tab { flex: 1; padding: 6px; text-align: center; font-size: 12px; cursor: pointer; background: #1a1e24; color: #474b52; }
-  .auth-tab.active { background: #39ba6a; color: #0a0e14; font-weight: 600; }
 
   /* File Upload */
   .file-drop { border: 2px dashed #1b2028; border-radius: 8px; padding: 32px; text-align: center; color: #474b52; font-size: 12px; cursor: pointer; transition: border-color 0.2s; margin: 16px; }
@@ -158,15 +151,8 @@
   <div class="auth-modal">
     <h2>远程桥接</h2>
     <p>连接到你的桥接服务器</p>
-    <div class="auth-tabs">
-      <div class="auth-tab active" onclick="switchAuthTab('token')">令牌</div>
-      <div class="auth-tab" onclick="switchAuthTab('login')">登录</div>
-    </div>
-    <div id="authTokenForm">
-      <input type="password" id="tokenInput" placeholder="认证令牌或 JWT" autofocus>
-    </div>
-    <div id="authLoginForm" class="hidden">
-      <input type="text" id="usernameInput" placeholder="用户名">
+    <div id="authLoginForm">
+      <input type="text" id="usernameInput" placeholder="用户名" autofocus value="admin">
       <input type="password" id="passwordInput" placeholder="密码">
     </div>
     <button class="btn btn-exec" onclick="authenticate()">连接</button>
@@ -201,7 +187,6 @@
     <div class="term-toolbar">
       <div class="cmd-row">
         <select class="daemon-select" id="termDaemonSelect"><option value="">自动选择守护进程</option></select>
-        <input class="cmd-input" id="termCmdInput" placeholder="启动程序 (node, python, vim, bash...)" style="max-width:300px">
         <button class="btn btn-exec" id="btnNewSession" onclick="createSession()">新建终端</button>
         <button class="btn btn-danger btn-sm" id="btnKillSession" onclick="killCurrentSession()" disabled>结束</button>
       </div>
@@ -264,35 +249,22 @@ if (authToken) {
   init();
 }
 
-function switchAuthTab(tab) {
-  document.querySelectorAll('.auth-tab').forEach((el, i) => {
-    el.classList.toggle('active', (tab === 'token' && i === 0) || (tab === 'login' && i === 1));
-  });
-  document.getElementById('authTokenForm').classList.toggle('hidden', tab !== 'token');
-  document.getElementById('authLoginForm').classList.toggle('hidden', tab !== 'login');
-}
-
 async function authenticate() {
-  const tokenForm = document.getElementById('authTokenForm');
-  if (!tokenForm.classList.contains('hidden')) {
-    authToken = document.getElementById('tokenInput').value.trim();
-  } else {
-    const u = document.getElementById('usernameInput').value.trim();
-    const p = document.getElementById('passwordInput').value.trim();
-    try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: u, password: p }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
-      authToken = data.accessToken;
-      localStorage.setItem('bridge_refresh', data.refreshToken);
-    } catch (e) {
-      alert(e.message);
-      return;
-    }
+  const u = document.getElementById('usernameInput').value.trim();
+  const p = document.getElementById('passwordInput').value.trim();
+  try {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: u, password: p }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    authToken = data.accessToken;
+    localStorage.setItem('bridge_refresh', data.refreshToken);
+  } catch (e) {
+    alert(e.message);
+    return;
   }
   if (!authToken) return;
   localStorage.setItem('bridge_token', authToken);
@@ -300,7 +272,6 @@ async function authenticate() {
   init();
 }
 
-document.getElementById('tokenInput').addEventListener('keydown', e => { if (e.key === 'Enter') authenticate(); });
 document.getElementById('passwordInput').addEventListener('keydown', e => { if (e.key === 'Enter') authenticate(); });
 
 // Tab switching
@@ -576,12 +547,21 @@ fileDrop.addEventListener('drop', e => { e.preventDefault(); fileDrop.classList.
 const termSessions = new Map(); // sessionId -> { term, fitAddon, wrapper }
 let activeSessionId = null;
 
+// Tab 标签：守护进程名 + 短 session id，避免多个终端都显示成 "bash"
+function daemonNameById(daemonId) {
+  const d = daemons.find(x => x.id === daemonId);
+  return (d && d.info && d.info.hostname) || (daemonId ? daemonId.slice(0, 8) : '本地');
+}
+function sessionTabLabel(daemonId, sessionId) {
+  const shortId = (sessionId || '').replace(/-/g, '').slice(0, 6) || '??????';
+  return `${daemonNameById(daemonId)}#${shortId}`;
+}
+
 function createSession() {
-  const cmd = document.getElementById('termCmdInput').value.trim() || '/bin/bash';
+  const cmd = '/bin/bash';
   const daemonId = document.getElementById('termDaemonSelect').value;
   if (!ws || ws.readyState !== 1) return;
   ws.send(JSON.stringify({ type: 'session_create', command: cmd, daemonId, cols: 120, rows: 40 }));
-  document.getElementById('termCmdInput').value = '';
 }
 
 function killCurrentSession() {
@@ -687,7 +667,8 @@ function mountTerminal(sessionId, command, daemonId) {
   const tab = document.createElement('div');
   tab.className = 'term-session-tab';
   tab.dataset.sid = sessionId;
-  tab.innerHTML = `<span>${esc(command.split('/').pop() || command)}</span><span class="close-tab" onclick="event.stopPropagation();ws&&ws.send(JSON.stringify({type:'session_kill',sessionId:'${sessionId}',daemonId:'${daemonId}'}))">×</span>`;
+  tab.title = `${command} @ ${daemonNameById(daemonId)} (${sessionId})`;
+  tab.innerHTML = `<span>${esc(sessionTabLabel(daemonId, sessionId))}</span><span class="close-tab" onclick="event.stopPropagation();ws&&ws.send(JSON.stringify({type:'session_kill',sessionId:'${sessionId}',daemonId:'${daemonId}'}))">×</span>`;
   tab.onclick = () => switchToSession(sessionId);
   document.getElementById('termSessionTabs').appendChild(tab);
 
