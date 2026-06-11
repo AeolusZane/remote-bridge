@@ -1,6 +1,6 @@
 {
   "name": "remote-bridge-prod",
-  "version": "2.0.9",
+  "version": "2.0.10",
   "description": "让 AI Agent 在本地机器执行命令、传输文件的远程桥接网关",
   "author": "AeolusZane",
   "bin": {

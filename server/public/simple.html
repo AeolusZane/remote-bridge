@@ -47,7 +47,7 @@
   .btn:disabled { opacity: .4; cursor: not-allowed; }
 
   /* ---- Left: Terminal ---- */
-  .col.left { flex: 0 0 360px; display: flex; flex-direction: column; overflow: hidden; }
+  .col.left { flex: 0 0 400px; display: flex; flex-direction: column; overflow: hidden; }
   .sess-tabs { display: flex; gap: 4px; padding: 6px 16px 0; flex-wrap: wrap; flex-shrink: 0; }
   .sess-tab { padding: 4px 12px; border-radius: 4px 4px 0 0; font-size: 11px; cursor: pointer; background: var(--soft); color: var(--dim); border: 1px solid var(--line); border-bottom: none; display: flex; align-items: center; gap: 6px; }
   .sess-tab.active { background: var(--bg); color: var(--fg-bright); border-color: var(--green); }
@@ -403,6 +403,9 @@ function mountTerminal(sessionId, command, daemonId) {
 
   term.onData(data => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'session_input', sessionId, daemonId, data })); });
   term.onResize(({ cols, rows }) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'session_resize', sessionId, daemonId, cols, rows })); });
+  // 挂载即把固定尺寸同步给 PTY（恢复已有会话时 xterm 尺寸没变不会触发 onResize，
+  // 若 PTY 原本是别的宽度，claude 会按旧宽度换行导致布局错乱，这里强制对齐）
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'session_resize', sessionId, daemonId, cols: TERM_COLS, rows: TERM_ROWS }));
 
   termSessions.set(sessionId, { term, wrapper, daemonId });
 
