@@ -374,7 +374,7 @@ async function handleFileDownload(msg) {
 function handleFileList(msg) {
   try {
     const files = fileTransfer.listDirectory(msg.path);
-    sendSafe({ type: 'file_list_result', id: msg.id, files });
+    sendSafe({ type: 'file_list_result', id: msg.id, path: require('path').resolve(msg.path || '.'), files });
   } catch (e) {
     sendSafe({ type: 'file_list_result', id: msg.id, error: e.message });
   }

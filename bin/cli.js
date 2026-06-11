@@ -27,7 +27,8 @@ function parseFlags(args) {
     if (arg.startsWith('--')) {
       const [key, ...vals] = arg.slice(2).split('=');
       flags[key] = vals.length ? vals.join('=') : true;
-    } else if (!command || i > 0) {
+    } else {
+      // positional[0] 是命令本身（stop/exec/...），positional[1] 起为子参数
       positional.push(arg);
     }
   }

@@ -78,7 +78,11 @@ const sessions = new SessionManager({ sessionTimeout: config.get('tenancy.sessio
 // ============================================================
 const app = express();
 app.use(express.json({ limit: '10mb' }));
-app.use(express.static(path.join(__dirname, 'public')));
+
+// Web 控制台路由：/ → 简单页，/admin → 完整控制台
+app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'public', 'simple.html')));
+app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
+app.use(express.static(path.join(__dirname, 'public'), { index: false }));
 
 // IP whitelist middleware
 const ipWhitelist = config.get('security.ipWhitelist', []);
@@ -158,6 +162,23 @@ app.get('/api/status', auth.middleware('daemon:read'), (req, res) => {
     commands: { pending: cmdQueue.pendingCount, offline: cmdQueue.offlineCount },
     sessions: sessions.getStats(),
     stats: audit.getStats(),
+  });
+});
+
+// Info for registering a local agent (daemon) — used by the simple web console
+app.get('/api/register-info', auth.middleware('daemon:read'), (req, res) => {
+  const os = require('os');
+  let lanIp = null;
+  for (const addrs of Object.values(os.networkInterfaces())) {
+    for (const a of addrs || []) {
+      if (a.family === 'IPv4' && !a.internal) { lanIp = a.address; break; }
+    }
+    if (lanIp) break;
+  }
+  res.json({
+    host: lanIp || req.hostname || 'localhost',
+    port: PORT,
+    token: config.get('auth.authToken', ''),
   });
 });
 
@@ -398,6 +419,36 @@ app.post('/api/files/download', auth.middleware('file:transfer'), async (req, re
   }
 });
 
+app.post('/api/files/list', auth.middleware('file:transfer'), async (req, res) => {
+  const { daemonId, path: dirPath } = req.body;
+  const daemon = registry.selectBest({ daemonId });
+
+  if (!daemon) return res.status(503).json({ error: 'No daemon available' });
+
+  const reqId = uuidv4();
+  daemon.ws.send(JSON.stringify({ type: 'file_list', id: reqId, path: dirPath || '.' }));
+
+  try {
+    const result = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('List directory timeout')), 15000);
+      if (!daemon._fileHandlers) daemon._fileHandlers = [];
+      const handler = (msg) => {
+        if (msg.type === 'file_list_result' && msg.id === reqId) {
+          clearTimeout(timer);
+          const idx = daemon._fileHandlers.indexOf(handler);
+          if (idx !== -1) daemon._fileHandlers.splice(idx, 1);
+          if (msg.error) reject(new Error(msg.error));
+          else resolve(msg);
+        }
+      };
+      daemon._fileHandlers.push(handler);
+    });
+    res.json({ path: result.path || dirPath || '.', files: result.files || [] });
+  } catch (e) {
+    res.status(504).json({ error: e.message });
+  }
+});
+
 // ============================================================
 // Observability
 // ============================================================
@@ -547,7 +598,8 @@ function handleDaemonMessage(daemonEntry, msg, ws) {
       break;
 
     case 'file_download_response':
-      // Route to waiting handler
+    case 'file_list_result':
+      // Route to waiting handler(s)
       if (daemonEntry._fileHandlers) {
         for (const handler of daemonEntry._fileHandlers) {
           handler(msg);
@@ -711,7 +763,8 @@ auth.init().then(() => {
 ║     Remote Bridge - Production Server v2.0       ║
 ╠══════════════════════════════════════════════════╣
 ║  HTTP API:    http://${HOST}:${PORT}               ║
-║  Web Console: http://${HOST}:${PORT}               ║
+║  Web (简单):  http://${HOST}:${PORT}/               ║
+║  Web (完整):  http://${HOST}:${PORT}/admin          ║
 ║  Daemon WS:   ws://${HOST}:${PORT}/ws              ║
 ║  Health:      http://${HOST}:${PORT}/healthz        ║
 ║  Metrics:     http://${HOST}:${PORT}/metrics        ║
