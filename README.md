@@ -53,6 +53,16 @@ npx remote-bridge-prod daemon --server=ws://服务器IP:3000/ws --token=8888
 
 当前目录即为 Daemon 的工作目录，AI 可在此目录下执行命令、传输文件。
 
+**停止：**
+
+```bash
+npx remote-bridge-prod stop server   # 停止服务器（读取 ./bridge.pid）
+npx remote-bridge-prod stop daemon   # 停止客户端（读取 ./bridge-daemon.pid，需在启动目录执行）
+npx remote-bridge-prod stop          # 省略时默认停 daemon
+```
+
+> 停止依赖启动目录下的 PID 文件，请在与启动时相同的目录执行；如自定义过 PID 路径，加 `--pid-file=/path/to.pid`。
+
 ### Server（传统方式）
 
 ```bash
